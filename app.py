@@ -9,7 +9,7 @@ import streamlit as st
 from happy.agente import (
     MENSAGEM_INSTABILIDADE,
     MODELO_PADRAO,
-    MODELO_RESERVA,
+    MODELOS_RESERVA,
     Happy,
     buscar_candidato,
     limpar_mensagem_do_candidato,
@@ -72,7 +72,7 @@ if not api_key:
 happy = Happy(
     api_key=api_key,
     modelo=ler_segredo("GEMINI_MODEL", MODELO_PADRAO),
-    modelo_reserva=ler_segredo("GEMINI_MODEL_RESERVA", MODELO_RESERVA),
+    modelos_reserva=[m.strip() for m in ler_segredo("GEMINI_MODELOS_RESERVA", ",".join(MODELOS_RESERVA)).split(",")],
 )
 
 # ---------------------------------------------------------------- identificação

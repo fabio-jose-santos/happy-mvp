@@ -8,12 +8,16 @@ Fluxo simples:
 """
 
 import json
+import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODELO_PADRAO = "gemini-3.8-flash"
-# Usado quando o modelo principal está sobrecarregado ou sem cota.
-MODELO_RESERVA = "gemini-3.7-flash"
+# Usados, nesta ordem, quando o modelo principal está sobrecarregado ou sem cota.
+MODELOS_RESERVA = ["gemini-3.7-flash", "gemini-3.5-flash-lite"]
+# Se todos estiverem sobrecarregados, espera um pouco e tenta a lista de novo.
+RODADAS = 2
+ESPERA_ENTRE_RODADAS = 3  # segundos
 # Erros em que vale tentar o modelo reserva: limite atingido (429) e instabilidade do Google (5xx).
 CODIGOS_PARA_RESERVA = {429, 500, 502, 503, 504}
 
@@ -76,12 +80,13 @@ def limpar_mensagem_do_candidato(texto: str) -> str:
 class Happy:
     """Conversa com o Gemini usando as instruções da Happy."""
 
-    def __init__(self, api_key: str, modelo: str = MODELO_PADRAO, modelo_reserva: str = MODELO_RESERVA):
+    def __init__(self, api_key: str, modelo: str = MODELO_PADRAO, modelos_reserva=None):
         # Import aqui dentro para que o resto do arquivo funcione mesmo sem a biblioteca (útil em testes).
         from google import genai
 
         self._cliente = genai.Client(api_key=api_key)
-        self._modelos = [modelo] + ([modelo_reserva] if modelo_reserva and modelo_reserva != modelo else [])
+        reservas = MODELOS_RESERVA if modelos_reserva is None else modelos_reserva
+        self._modelos = [modelo] + [m for m in reservas if m and m != modelo]
         self.ultimo_modelo = None  # qual modelo respondeu por último (aparece no menu lateral)
 
     def responder(self, instrucoes: str, historico: list) -> str:
@@ -96,6 +101,20 @@ class Happy:
             for m in historico
         ]
         falhas = []
+        for rodada in range(RODADAS):
+            if rodada:
+                time.sleep(ESPERA_ENTRE_RODADAS)
+            texto, so_sobrecarga = self._tentar_modelos(conteudos, instrucoes, falhas)
+            if texto or not so_sobrecarga:
+                break
+        if texto:
+            return texto
+        raise HappyIndisponivel(" | ".join(falhas))
+
+    def _tentar_modelos(self, conteudos, instrucoes, falhas):
+        """Tenta cada modelo da lista. Devolve (texto, todas_as_falhas_foram_sobrecarga)."""
+        from google.genai import types
+
         for modelo in self._modelos:
             try:
                 resposta = self._cliente.models.generate_content(
@@ -110,9 +129,9 @@ class Happy:
                 falhas.append(f"{modelo}: {codigo or ''} {erro}".strip())
                 if codigo in CODIGOS_PARA_RESERVA:
                     continue  # tenta o próximo modelo
-                break  # erro que outro modelo não resolve (ex.: chave inválida)
+                return "", False  # erro que outro modelo não resolve (ex.: chave inválida)
             if texto:
                 self.ultimo_modelo = modelo
-                return texto
+                return texto, True
             falhas.append(f"{modelo}: resposta vazia")
-        raise HappyIndisponivel(" | ".join(falhas))
+        return "", True
