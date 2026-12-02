@@ -1,21 +1,119 @@
-"""Página inicial da Happy (Fase 0).
+"""Chat do candidato com a Happy (Fase 1).
 
-Por enquanto, só confirma que o site está no ar e que a chave do Gemini
-foi configurada nos secrets do Streamlit. O chat entra na Fase 1.
+O candidato entra com o código recebido (ex.: ANA-001) e conversa com a Happy,
+que faz a pré-entrevista e tira dúvidas com a FAQ oficial.
 """
 
 import streamlit as st
 
+from happy.agente import (
+    MENSAGEM_INSTABILIDADE,
+    MODELO_PADRAO,
+    Happy,
+    HappyIndisponivel,
+    buscar_candidato,
+    limpar_mensagem_do_candidato,
+    montar_instrucoes,
+)
+
 st.set_page_config(page_title="Happy | Contrata Happy", page_icon="💬")
 
-st.title("Olá, eu sou a Happy! 👋")
-st.write("Assistente virtual de Recrutamento & Seleção do Grupo Ri Happy.")
-st.info("Protótipo acadêmico (FIAP + Ri Happy). Todos os dados são fictícios.")
+AVATAR = {"model": "💬", "user": "🙂"}
 
-# Confere se a chave do Gemini existe nos secrets, sem nunca mostrar a chave.
-try:
-    chave_ok = "GEMINI_API_KEY" in st.secrets
-except Exception:
-    chave_ok = False
 
-st.write("Chave da API configurada:", "✅ sim" if chave_ok else "❌ ainda não")
+def ler_segredo(nome: str, padrao=None):
+    try:
+        return st.secrets.get(nome, padrao)
+    except Exception:
+        return padrao
+
+
+@st.cache_resource
+def criar_happy(api_key: str, modelo: str) -> Happy:
+    return Happy(api_key=api_key, modelo=modelo)
+
+
+def recomecar():
+    for chave in ("candidato", "historico"):
+        st.session_state.pop(chave, None)
+
+
+def falar_com_happy(happy: Happy) -> bool:
+    """Pede a próxima resposta da Happy. Devolve False se ela não respondeu."""
+    instrucoes = montar_instrucoes(st.session_state.candidato)
+    try:
+        texto = happy.responder(instrucoes, st.session_state.historico)
+    except HappyIndisponivel:
+        return False
+    st.session_state.historico.append({"role": "model", "texto": texto})
+    return True
+
+
+# ---------------------------------------------------------------- topo
+st.title("💬 Happy")
+st.caption("Assistente virtual de Recrutamento & Seleção do Grupo Ri Happy")
+
+with st.sidebar:
+    st.info("Protótipo acadêmico (FIAP + Ri Happy). Todos os dados são fictícios.")
+    st.caption("A Happy é uma inteligência artificial. Quem decide cada etapa é uma pessoa da equipe.")
+    if st.session_state.get("candidato"):
+        st.button("Recomeçar conversa", on_click=recomecar, use_container_width=True)
+
+api_key = ler_segredo("GEMINI_API_KEY")
+if not api_key:
+    st.error("A chave do Gemini não foi configurada nos secrets do Streamlit.")
+    st.stop()
+
+happy = criar_happy(api_key, ler_segredo("GEMINI_MODEL", MODELO_PADRAO))
+
+# ---------------------------------------------------------------- identificação
+if not st.session_state.get("candidato"):
+    st.write("Para começar, digite o código que você recebeu por e-mail.")
+    with st.form("entrar"):
+        codigo = st.text_input("Código do candidato", placeholder="Ex.: ANA-001")
+        entrar = st.form_submit_button("Começar conversa")
+    st.caption("Para testar, use um destes códigos fictícios: ANA-001, MAR-002 ou PED-003.")
+    if entrar:
+        candidato = buscar_candidato(codigo)
+        if candidato:
+            st.session_state.candidato = candidato
+            # Mensagem do sistema (não aparece na tela) que pede a abertura oficial.
+            st.session_state.historico = [{"role": "user", "texto": "#INICIAR", "oculta": True}]
+            st.rerun()
+        else:
+            st.warning("Código não encontrado. Confira e tente de novo.")
+    st.stop()
+
+# ---------------------------------------------------------------- conversa
+historico = st.session_state.historico
+
+# Primeira resposta: a abertura oficial da Happy.
+if historico and historico[-1]["role"] == "user":
+    with st.spinner("A Happy está digitando..."):
+        if not falar_com_happy(happy):
+            st.warning(MENSAGEM_INSTABILIDADE)
+            if st.button("Tentar de novo"):
+                st.rerun()
+            st.stop()
+
+for mensagem in historico:
+    if mensagem.get("oculta"):
+        continue
+    with st.chat_message("assistant" if mensagem["role"] == "model" else "user", avatar=AVATAR[mensagem["role"]]):
+        st.markdown(mensagem["texto"])
+
+pergunta = st.chat_input("Escreva sua mensagem")
+if pergunta:
+    texto = limpar_mensagem_do_candidato(pergunta)
+    if texto:
+        historico.append({"role": "user", "texto": texto})
+        with st.chat_message("user", avatar=AVATAR["user"]):
+            st.markdown(texto)
+        with st.chat_message("assistant", avatar=AVATAR["model"]):
+            with st.spinner("A Happy está digitando..."):
+                ok = falar_com_happy(happy)
+            if ok:
+                st.markdown(historico[-1]["texto"])
+            else:
+                historico.pop()  # devolve a mensagem para o candidato reenviar
+                st.warning(MENSAGEM_INSTABILIDADE)
