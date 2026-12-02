@@ -43,6 +43,7 @@ def falar_com_happy(happy: Happy) -> bool:
         print(f"[Happy] Falha ao chamar o Gemini: {erro}", flush=True)  # aparece nos logs do Streamlit
         return False
     st.session_state.historico.append({"role": "model", "texto": texto})
+    st.session_state.ultimo_modelo = happy.ultimo_modelo
     return True
 
 
@@ -128,3 +129,8 @@ if pergunta:
                 historico.pop()  # devolve a mensagem para o candidato reenviar
                 st.warning(MENSAGEM_INSTABILIDADE)
                 mostrar_erro_tecnico()
+
+# ---------------------------------------------------------------- transparência
+if st.session_state.get("ultimo_modelo"):
+    with st.sidebar:
+        st.caption(f"Última resposta gerada pelo modelo: `{st.session_state.ultimo_modelo}`")
