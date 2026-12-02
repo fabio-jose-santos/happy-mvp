@@ -19,7 +19,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-O resultado esperado é algo como `49 passed`. Se aparecer `failed`, o nome do teste diz o que quebrou.
+O resultado esperado é algo como `50 passed`. Se aparecer `failed`, o nome do teste diz o que quebrou.
 
 No GitHub, os testes rodam sozinhos a cada mudança (aba **Actions**).
 
