@@ -77,6 +77,57 @@ def limpar_mensagem_do_candidato(texto: str) -> str:
     return (texto or "").strip().lstrip("#").strip()
 
 
+# ------------------------------------------------------------------ fim da conversa
+# A Happy escreve [FIM] na última mensagem quando a pré-entrevista termina (ou quando
+# o recrutador vai assumir). O app remove a marca antes de mostrar ao candidato.
+MARCA_FIM = "[FIM]"
+FRASES_DE_FIM = (
+    "recrutador vai analisar suas respostas",
+    "recrutador vai entrar em contato",
+    "recrutador vai assumir",
+)
+
+
+def separar_marca_fim(texto: str):
+    """Devolve (texto sem a marca, a_conversa_terminou)."""
+    terminou = MARCA_FIM in texto or any(frase in texto.lower() for frase in FRASES_DE_FIM)
+    return texto.replace(MARCA_FIM, "").strip(), terminou
+
+
+# ------------------------------------------------------------------ resumo estruturado
+def _modelo_do_resumo():
+    """Formato fixo do resumo (o Gemini devolve exatamente estes campos)."""
+    from pydantic import BaseModel
+
+    class Alerta(BaseModel):
+        tipo: str
+        descricao: str
+
+    class ResumoPreEntrevista(BaseModel):
+        escala_6x1: str
+        ensino_medio: str
+        localizacao: str
+        experiencia: str
+        exemplo_cliente: str
+        motivacao: str
+        pretensao: str
+        duvidas: str
+        alertas: list[Alerta]
+
+    return ResumoPreEntrevista
+
+
+def transcrever(historico: list, nome: str) -> str:
+    """Transforma o histórico em texto corrido, sem as mensagens internas do sistema."""
+    linhas = []
+    for m in historico:
+        if m.get("oculta"):
+            continue
+        quem = "Happy" if m["role"] == "model" else nome
+        linhas.append(f"{quem}: {m['texto']}")
+    return "\n".join(linhas)
+
+
 class Happy:
     """Conversa com o Gemini usando as instruções da Happy."""
 
@@ -100,29 +151,45 @@ class Happy:
             types.Content(role=m["role"], parts=[types.Part(text=m["texto"])])
             for m in historico
         ]
+        # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
+        return self._gerar(conteudos, types.GenerateContentConfig(system_instruction=instrucoes))
+
+    def gerar_resumo(self, historico: list, nome: str) -> dict:
+        """Lê a conversa e devolve o resumo no formato fixo (dicionário)."""
+        from google.genai import types
+
+        transcricao = transcrever(historico, nome)
+        config = types.GenerateContentConfig(
+            system_instruction=_ler("prompts/resumo_prompt.md"),
+            response_mime_type="application/json",
+            response_schema=_modelo_do_resumo(),
+        )
+        conteudos = [types.Content(role="user", parts=[types.Part(text=f"Transcrição da conversa:\n{transcricao}")])]
+        texto = self._gerar(conteudos, config)
+        try:
+            return json.loads(texto)
+        except ValueError as erro:
+            raise HappyIndisponivel(f"Resumo em formato inválido: {texto[:200]}") from erro
+
+    # -------------------------------------------------------------- tentativas e reservas
+    def _gerar(self, conteudos, config) -> str:
         falhas = []
+        texto = ""
         for rodada in range(RODADAS):
             if rodada:
                 time.sleep(ESPERA_ENTRE_RODADAS)
-            texto, so_sobrecarga = self._tentar_modelos(conteudos, instrucoes, falhas)
+            texto, so_sobrecarga = self._tentar_modelos(conteudos, config, falhas)
             if texto or not so_sobrecarga:
                 break
         if texto:
             return texto
         raise HappyIndisponivel(" | ".join(falhas))
 
-    def _tentar_modelos(self, conteudos, instrucoes, falhas):
+    def _tentar_modelos(self, conteudos, config, falhas):
         """Tenta cada modelo da lista. Devolve (texto, todas_as_falhas_foram_sobrecarga)."""
-        from google.genai import types
-
         for modelo in self._modelos:
             try:
-                resposta = self._cliente.models.generate_content(
-                    model=modelo,
-                    contents=conteudos,
-                    # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
-                    config=types.GenerateContentConfig(system_instruction=instrucoes),
-                )
+                resposta = self._cliente.models.generate_content(model=modelo, contents=conteudos, config=config)
                 texto = (getattr(resposta, "text", None) or "").strip()
             except Exception as erro:
                 codigo = getattr(erro, "code", None)
