@@ -24,7 +24,7 @@ COLUNAS_RESUMO = [
 ]
 
 
-COLUNAS_CONVERSA = ["inicio", "codigo", "etapa", "atualizado_em", "mensagens", "transcricao", "historico_json"]
+COLUNAS_CONVERSA = ["inicio", "codigo", "etapa", "atualizado_em", "mensagens", "transcricao", "historico_json", "atendimento"]
 
 # Estado inicial da demonstração (usado pelo botão "Reiniciar demonstração").
 STATUS_INICIAL = "aguardando pre-entrevista"
@@ -165,9 +165,9 @@ class Planilha:
         )
 
     # ------------------------------------------------------------ leitura (painel e Happy)
-    def ler_tudo(self) -> dict:
-        """Lê as cinco abas de uma vez só (uma chamada ao Google) e devolve listas de dicionários."""
-        abas = ["Candidatos", "Agenda", "Resumos", "Alertas", "Conversas"]
+    def ler_tudo(self, abas=("Candidatos", "Agenda", "Resumos", "Alertas", "Conversas")) -> dict:
+        """Lê várias abas de uma vez só (uma chamada ao Google) e devolve listas de dicionários."""
+        abas = list(abas)
         resposta = self._executar(lambda: self._doc.values_batch_get(abas))
         dados = {}
         for nome, intervalo in zip(abas, resposta.get("valueRanges", [])):
@@ -261,11 +261,45 @@ class Planilha:
         return {"ok": True, "data": alvo["data"], "horario": alvo["horario"],
                 "dia_da_semana": dia_da_semana(alvo), "loja": alvo.get("loja", "")}
 
-    # ------------------------------------------------------------ conversas (uma por candidato)
-    def carregar_conversa(self, codigo: str):
-        """A conversa do candidato: {"linha", "etapa", "historico"} ou None se ele nunca conversou."""
+    def remarcar_horario(self, codigo: str, data: str, horario: str) -> dict:
+        """Troca a entrevista do candidato para outro horário livre e libera o anterior."""
         codigo = codigo.strip().upper()
-        conversas = [c for c in self._linhas("Conversas") if c.get("codigo", "").upper() == codigo]
+        atual = self.horario_do_candidato(codigo)
+        if not atual:
+            return self.reservar_horario(codigo, data, horario)
+        if atual["data"].strip() == data.strip() and atual["horario"].strip() == horario.strip():
+            return {"ok": True, "data": atual["data"], "horario": atual["horario"], "dia_da_semana": dia_da_semana(atual),
+                    "loja": atual.get("loja", ""), "observacao": "esse já é o horário agendado"}
+        alvo = next((h for h in self._linhas("Agenda")
+                     if h.get("data", "").strip() == data.strip() and h.get("horario", "").strip() == horario.strip()), None)
+        if not alvo:
+            return {"ok": False, "motivo": "esse horário não existe na agenda"}
+        if ja_passou(alvo):
+            return {"ok": False, "motivo": "esse horário já passou"}
+        if alvo.get("status", "").lower() != "livre":
+            return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
+        aba = self._aba("Agenda")
+        novo, antigo = alvo["_linha"], atual["_linha"]
+        # Primeiro garante o horário novo; só depois libera o antigo (assim o candidato nunca fica sem horário).
+        self._executar(lambda: aba.update(range_name=f"E{novo}:F{novo}", values=[["reservado", codigo]],
+                                          value_input_option="RAW"))
+        if str(self._executar(lambda: aba.acell(f"F{novo}").value)).strip().upper() != codigo:
+            return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
+        self._executar(lambda: aba.update(range_name=f"E{antigo}:F{antigo}", values=[["livre", ""]],
+                                          value_input_option="RAW"))
+        return {"ok": True, "data": alvo["data"], "horario": alvo["horario"], "dia_da_semana": dia_da_semana(alvo),
+                "loja": alvo.get("loja", ""), "anterior": f"{atual['data']} às {atual['horario']}"}
+
+    # ------------------------------------------------------------ conversas (uma por candidato)
+    def carregar_conversa(self, codigo: str, linhas: list = None):
+        """A conversa do candidato: {"linha", "etapa", "historico", "atendimento"} ou None.
+
+        atendimento: "happy" (a IA responde) ou "humano" (a recrutadora assumiu e a Happy fica em pausa).
+        linhas: as linhas da aba Conversas, se já foram lidas (evita ler de novo).
+        """
+        codigo = codigo.strip().upper()
+        linhas = self._linhas("Conversas") if linhas is None else linhas
+        conversas = [c for c in linhas if c.get("codigo", "").upper() == codigo]
         if not conversas:
             return None
         conversa = conversas[-1]
@@ -273,24 +307,34 @@ class Planilha:
             historico = json.loads(conversa.get("historico_json") or "[]")
         except ValueError:
             historico = []
-        return {"linha": conversa["_linha"], "etapa": conversa.get("etapa", ""), "historico": historico}
+        return {
+            "linha": conversa["_linha"],
+            "etapa": conversa.get("etapa", ""),
+            "historico": historico,
+            "atendimento": "humano" if conversa.get("atendimento", "").lower() == "humano" else "happy",
+        }
+
+    def definir_atendimento(self, linha: int, modo: str, etapa: str = None) -> None:
+        """Quem responde o candidato: "happy" ou "humano". Pode atualizar a etapa junto."""
+        aba = self._aba("Conversas")
+        self._executar(lambda: aba.update_cell(linha, 8, modo))
+        if etapa:
+            self._executar(lambda: aba.update_cell(linha, 3, etapa))
 
     def salvar_conversa(self, linha, codigo: str, etapa: str, historico: list, transcricao: str) -> int:
-        """Grava a conversa inteira (texto para ler + histórico para a Happy continuar). Devolve a linha."""
+        """Grava a conversa (texto para ler + histórico para a Happy continuar). Devolve a linha.
+
+        linha: a linha da conversa, vinda de carregar_conversa logo antes (None = conversa nova).
+        A coluna H (atendimento) não é mexida aqui.
+        """
         codigo = codigo.strip().upper()
         aba = self._aba("Conversas")
-        if linha:
-            # Confere se a linha ainda é deste candidato (ex.: a demonstração foi reiniciada no meio).
-            dono = str(self._executar(lambda: aba.acell(f"B{linha}").value) or "").strip().upper()
-            if dono != codigo:
-                existente = self.carregar_conversa(codigo)
-                linha = existente["linha"] if existente else None
         inicio = next((m.get("quando") for m in historico if m.get("quando")), agora())
         mensagens = str(sum(1 for m in historico if not m.get("oculta")))
         valores = [inicio, codigo, etapa, agora(), mensagens, transcricao[:45000],
                    json.dumps(historico, ensure_ascii=False)[:49000]]
         if not linha:
-            resposta = self._executar(lambda: aba.append_row(valores, value_input_option="RAW"))
+            resposta = self._executar(lambda: aba.append_row(valores + ["happy"], value_input_option="RAW"))
             return _numero_da_linha(resposta)
         self._executar(lambda: aba.update(range_name=f"A{linha}:G{linha}", values=[valores], value_input_option="RAW"))
         return linha

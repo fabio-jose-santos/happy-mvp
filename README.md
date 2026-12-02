@@ -42,7 +42,7 @@ requirements.txt      -> dependências
 - **Python + Streamlit:** telas do chat e do painel
 - **Gemini 3.8 Flash (API do Google):** o modelo de linguagem da Happy
 - **Google Sheets (gspread + conta de serviço):** simula o Pandapé e a agenda do gerente. Abas: Candidatos, Agenda, Resumos, Alertas e Conversas
-- **Function calling do Gemini:** depois da pré-entrevista, a Happy usa ferramentas que o código executa: `listar_horarios_livres` e `reservar_horario` (aba Agenda) e `registrar_pedido_ao_recrutador` (aba Alertas)
+- **Function calling do Gemini:** depois da pré-entrevista, a Happy usa ferramentas que o código executa: `listar_horarios_livres`, `reservar_horario` e `remarcar_horario` (aba Agenda) e `registrar_pedido_ao_recrutador` (aba Alertas)
 - **Streamlit Community Cloud:** hospedagem com link público
 
 ## Como testar
@@ -55,6 +55,8 @@ Abra o link do app (https://contrata-happy.streamlit.app/). O fluxo completo:
 4. No painel, confira a entrevista agendada, o e-mail simulado e a conversa registrada. O botão **Reiniciar demonstração** volta tudo ao início.
 
 No painel, o recrutador também pode adicionar e remover horários da agenda, marcar alertas como resolvidos, desfazer uma decisão e cancelar um agendamento.
+
+**Atendimento humano:** na conversa de cada candidato, a recrutadora pode **assumir** o atendimento e **escrever** direto ao candidato. A Happy fica em pausa até ela clicar em **Devolver a conversa para a Happy**. Depois de agendada, a entrevista pode ser **remarcada pela própria Happy**, com um aviso informativo no painel.
 
 Os casos fora do "caminho feliz" (respostas vagas, horário disputado, falhas do serviço etc.) estão em [`testes/casos_limite.md`](testes/casos_limite.md).
 

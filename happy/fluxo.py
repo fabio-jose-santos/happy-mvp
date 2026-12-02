@@ -115,6 +115,7 @@ NOME_DO_ALERTA = {
     "dados_pessoais": "Pedido sobre dados pessoais (LGPD)",
     "conversa_incompleta": "Conversa incompleta",
     "remarcar": "Pediu para remarcar a entrevista",
+    "remarcou": "Remarcou a entrevista pela Happy (informativo)",
     "desistencia": "Desistiu da vaga",
     "sem_horario": "Nenhum horário serviu",
     "contestacao": "Pediu mais detalhes sobre a decisão",

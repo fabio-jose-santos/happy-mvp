@@ -5,12 +5,13 @@ decide a etapa da conversa (ver happy/fluxo.py):
 - pré-entrevista: as 7 perguntas; no fim, o resumo vai para a planilha;
 - aguardando: a Happy tira dúvidas e explica que o recrutador está analisando;
 - agendamento: a Happy oferece os horários livres e reserva o escolhido;
-- agendado: a Happy lembra a data e tira dúvidas;
+- agendado: a Happy lembra a data, tira dúvidas e remarca, se preciso;
 - retorno: a Happy avisa, com respeito, que o processo não vai seguir.
 
 A conversa é uma só por candidato, como no WhatsApp: fica salva na aba Conversas e,
-quando ele volta, a Happy continua de onde parou. Se o recrutador decidir enquanto o
-chat está aberto, a mensagem nova aparece sozinha em alguns segundos.
+quando ele volta, continua de onde parou. Com o chat aberto, a cada poucos segundos o
+app confere se há novidade (decisão do recrutador ou mensagem da recrutadora).
+Se a recrutadora assumir a conversa pelo painel, a Happy fica em pausa.
 """
 
 import streamlit as st
@@ -24,18 +25,14 @@ from happy.agente import (
     separar_marca_fim,
 )
 from happy.conexoes import criar_happy, obter_planilha
-from happy.conversa import MENSAGEM_INICIAR, extras_da_etapa, salvar
-from happy.planilha import agora
+from happy.conversa import extras_da_etapa, mensagem_iniciar, nova_mensagem, salvar
 
-# Etapas em que o chat fica "escutando" a decisão do recrutador (a cada N segundos).
-ETAPAS_QUE_ESPERAM = ("aguardando",)
-SEGUNDOS_ENTRE_VERIFICACOES = 10
+SEGUNDOS_ENTRE_VERIFICACOES = 15
 
-AVATAR = {"model": "💬", "user": "🙂"}
+AVATAR = {"model": "💬", "user": "🙂", "recrutador": "🧑‍💼"}
 CHAVES_DA_CONVERSA = (
-    "candidato", "historico", "etapa", "extras", "resumo", "resumo_salvo", "erro_resumo",
-    "resumo_para_painel", "conversa_terminou", "linha_conversa", "reserva", "ultimo_erro",
-    "pedidos_registrados", "conversa_salva_em_etapa",
+    "candidato", "historico", "etapa", "extras", "atendimento", "resumo", "resumo_salvo", "erro_resumo",
+    "resumo_para_painel", "conversa_terminou", "reserva", "ultimo_erro", "pedidos_registrados", "virou_agendado",
 )
 NOME_DA_ETAPA = {
     "pre_entrevista": "pré-entrevista",
@@ -44,6 +41,10 @@ NOME_DA_ETAPA = {
     "agendado": "entrevista agendada",
     "retorno": "retorno ao candidato",
 }
+AVISO_ATENDIMENTO_HUMANO = (
+    "🧑‍💼 Uma pessoa da equipe de Recrutamento & Seleção está acompanhando sua conversa "
+    "e vai responder por aqui."
+)
 
 
 def recomecar():
@@ -67,6 +68,7 @@ def mostrar_erro_tecnico():
 # ---------------------------------------------------------------- ferramentas (function calling)
 TIPOS_DE_PEDIDO = ("remarcar", "desistencia", "sem_horario", "contestacao", "pedido_de_pessoa",
                    "duvida_sem_resposta", "caso_sensivel", "dados_pessoais")
+ERRO_DA_AGENDA = {"ok": False, "motivo": "a agenda está indisponível agora; peça para tentar em instantes"}
 
 
 def ferramenta_de_pedidos(planilha, codigo: str):
@@ -95,11 +97,13 @@ def ferramenta_de_pedidos(planilha, codigo: str):
     return registrar_pedido_ao_recrutador
 
 
-def ferramentas_de_agenda(planilha, codigo: str) -> list:
-    """Funções que a Happy pode chamar na etapa de agendamento (function calling).
+def ferramentas_de_agenda(planilha, codigo: str, etapa: str) -> list:
+    """Funções de agenda que a Happy pode chamar (function calling).
 
     A IA decide quando chamar; quem lê e grava na planilha é o código, então a Happy
     nunca inventa horários nem reserva um horário ocupado.
+    - agendamento: listar_horarios_livres e reservar_horario
+    - agendado: listar_horarios_livres e remarcar_horario
     """
 
     def listar_horarios_livres() -> dict:
@@ -112,7 +116,7 @@ def ferramentas_de_agenda(planilha, codigo: str) -> list:
             ]
         except Exception as erro:
             registrar_erro(erro, "Agenda (listar)")
-            return {"ok": False, "motivo": "a agenda está indisponível agora; peça para tentar em instantes"}
+            return ERRO_DA_AGENDA
         if not horarios:
             return {"ok": True, "horarios": [], "observacao": "não há horários livres na agenda"}
         return {"ok": True, "horarios": horarios}
@@ -128,11 +132,39 @@ def ferramentas_de_agenda(planilha, codigo: str) -> list:
             resultado = planilha.reservar_horario(codigo, data, horario)
         except Exception as erro:
             registrar_erro(erro, "Agenda (reservar)")
-            return {"ok": False, "motivo": "a agenda está indisponível agora; peça para tentar em instantes"}
+            return ERRO_DA_AGENDA
         if resultado.get("ok"):
             st.session_state.reserva = resultado
+            st.session_state.virou_agendado = True  # a partir da próxima mensagem, etapa "agendado"
         return resultado
 
+    def remarcar_horario(data: str, horario: str) -> dict:
+        """Troca a entrevista já agendada para outro horário livre (o horário antigo é liberado).
+
+        Args:
+            data: a data nova exatamente como veio de listar_horarios_livres (ex.: 02/03/2027).
+            horario: o horário novo exatamente como veio de listar_horarios_livres (ex.: 15:00).
+        """
+        try:
+            resultado = planilha.remarcar_horario(codigo, data, horario)
+        except Exception as erro:
+            registrar_erro(erro, "Agenda (remarcar)")
+            return ERRO_DA_AGENDA
+        if resultado.get("ok"):
+            st.session_state.reserva = resultado
+            st.session_state.virou_agendado = True  # atualiza os dados da entrevista para a Happy
+            if resultado.get("anterior"):
+                try:  # aviso informativo para o recrutador e o gerente
+                    planilha.registrar_alerta(
+                        codigo, "remarcou",
+                        f"Remarcou de {resultado['anterior']} para {resultado['data']} às {resultado['horario']}",
+                    )
+                except Exception as erro:
+                    registrar_erro(erro, "Planilha (aviso de remarcação)")
+        return resultado
+
+    if etapa == "agendado":
+        return [listar_horarios_livres, remarcar_horario]
     return [listar_horarios_livres, reservar_horario]
 
 
@@ -150,14 +182,15 @@ def abrir_conversa(candidato: dict, planilha):
         except Exception as erro:
             registrar_erro(erro, "Planilha (abrir conversa)")
     historico = list(conversa["historico"]) if conversa else []
-    # Etapa nova (ou primeira conversa) e a Happy ainda não falou nela: pede a primeira mensagem.
-    if not historico or conversa.get("etapa") != etapa:
-        historico.append(dict(MENSAGEM_INICIAR))
+    atendimento = conversa["atendimento"] if conversa else "happy"
+    # Etapa nova (ou primeira conversa): a Happy manda a primeira mensagem, se ela estiver atendendo.
+    if atendimento == "happy" and (not historico or conversa.get("etapa") != etapa):
+        historico.append(mensagem_iniciar())
     st.session_state.candidato = candidato
     st.session_state.etapa = etapa
     st.session_state.extras = extras
     st.session_state.historico = historico
-    st.session_state.linha_conversa = conversa["linha"] if conversa else None
+    st.session_state.atendimento = atendimento
     st.session_state.conversa_terminou = False
 
 
@@ -169,31 +202,36 @@ def falar_com_happy(happy, planilha) -> bool:
     ferramentas = None
     if planilha and etapa != "pre_entrevista":
         ferramentas = [ferramenta_de_pedidos(planilha, candidato["codigo"])]
-        if etapa == "agendamento":
-            ferramentas += ferramentas_de_agenda(planilha, candidato["codigo"])
+        if etapa in ("agendamento", "agendado"):
+            ferramentas += ferramentas_de_agenda(planilha, candidato["codigo"], etapa)
     try:
         texto = happy.responder(instrucoes, st.session_state.historico, ferramentas)
     except Exception as erro:  # qualquer falha vira mensagem amigável, nunca tela de erro
         registrar_erro(erro, "Gemini")
         return False
     texto, terminou = separar_marca_fim(texto)
-    st.session_state.historico.append({"role": "model", "texto": texto, "quando": agora()})
+    st.session_state.historico.append(nova_mensagem("model", texto))
     st.session_state.ultimo_modelo = happy.ultimo_modelo
     if terminou and etapa == "pre_entrevista":
         st.session_state.conversa_terminou = True
+    if st.session_state.pop("virou_agendado", False) and planilha:
+        # Entrevista reservada ou remarcada: dali em diante a Happy conhece a data nova e pode remarcar.
+        st.session_state.etapa = "agendado"
+        try:
+            st.session_state.extras = extras_da_etapa(planilha, candidato, "agendado")
+        except Exception as erro:
+            registrar_erro(erro, "Planilha (dados da entrevista)")
     registrar_conversa(planilha)
     return True
 
 
 def registrar_conversa(planilha):
-    """Grava a conversa inteira na aba Conversas (uma linha por candidato, atualizada a cada mensagem)."""
+    """Grava a conversa na aba Conversas, juntando com mensagens que chegaram pelo painel."""
     if not planilha:
         return
     try:
-        st.session_state.linha_conversa = salvar(
-            planilha, st.session_state.get("linha_conversa"), st.session_state.candidato,
-            st.session_state.etapa, st.session_state.historico,
-        ) or None
+        _, completa = salvar(planilha, st.session_state.candidato, st.session_state.etapa, st.session_state.historico)
+        st.session_state.historico = completa
     except Exception as erro:  # o registro nunca atrapalha a conversa
         registrar_erro(erro, "Planilha (registro da conversa)")
 
@@ -235,21 +273,35 @@ def finalizar_pre_entrevista(happy, planilha):
 
 
 @st.fragment(run_every=SEGUNDOS_ENTRE_VERIFICACOES)
-def esperar_decisao(planilha):
-    """Enquanto o chat está aberto, confere de tempos em tempos se o recrutador decidiu."""
+def verificar_novidades(planilha):
+    """Com o chat aberto, confere de tempos em tempos se houve decisão ou mensagem da recrutadora."""
     candidato = st.session_state.get("candidato")
-    if not candidato or st.session_state.get("etapa") not in ETAPAS_QUE_ESPERAM:
+    if not candidato:
         return
     try:
-        atual = planilha.buscar_candidato(candidato["codigo"])
+        dados = planilha.ler_tudo(("Candidatos", "Conversas"))  # uma leitura só
     except Exception:
         return  # tenta de novo na próxima verificação
-    if atual and fluxo.etapa_do_status(atual.get("status")) != st.session_state.etapa:
+    codigo = candidato["codigo"].upper()
+    atual = next((c for c in dados["Candidatos"] if c.get("codigo", "").upper() == codigo), None)
+    if not atual:
+        return
+    conversa = planilha.carregar_conversa(codigo, dados["Conversas"])
+    mudou_etapa = fluxo.etapa_do_status(atual.get("status")) != st.session_state.get("etapa")
+    mudou_atendimento = bool(conversa) and conversa["atendimento"] != st.session_state.get("atendimento")
+    ids_na_tela = {m.get("id") for m in st.session_state.get("historico", [])}
+    mensagem_nova = bool(conversa) and any(m.get("id") and m["id"] not in ids_na_tela for m in conversa["historico"])
+    if mudou_etapa or mudou_atendimento or mensagem_nova:
         st.session_state.novidade = atual
         st.rerun(scope="app")
 
 
 def mostrar_mensagem(mensagem: dict):
+    if mensagem.get("autor") == "recrutador":
+        with st.chat_message("assistant", avatar=AVATAR["recrutador"]):
+            st.caption("Pessoa da equipe de Recrutamento & Seleção")
+            st.markdown(mensagem["texto"])
+        return
     with st.chat_message("assistant" if mensagem["role"] == "model" else "user", avatar=AVATAR[mensagem["role"]]):
         st.markdown(mensagem["texto"])
         if mensagem.get("proativa"):
@@ -272,10 +324,10 @@ if not happy:
     st.stop()
 planilha, situacao_planilha = obter_planilha()
 
-# O recrutador decidiu enquanto o chat estava aberto: recarrega a conversa com a mensagem nova.
+# Houve novidade enquanto o chat estava aberto: recarrega a conversa da planilha.
 if st.session_state.get("novidade"):
     abrir_conversa(st.session_state.pop("novidade"), planilha)
-    st.toast("Nova mensagem da Happy! 💬")
+    st.toast("Nova mensagem na sua conversa! 💬")
 
 if not st.session_state.get("candidato"):
     # ------------------------------------------------------------ identificação
@@ -301,10 +353,11 @@ if not st.session_state.get("candidato"):
             st.warning("Código não encontrado. Confira e tente de novo.")
 else:
     # ------------------------------------------------------------ conversa
-    historico = st.session_state.historico
+    humano = st.session_state.get("atendimento") == "humano"
 
     # A Happy precisa falar primeiro (abertura da etapa ou mensagem nova).
-    if historico and historico[-1]["role"] == "user" and historico[-1].get("oculta"):
+    ultima = st.session_state.historico[-1] if st.session_state.historico else None
+    if not humano and ultima and ultima["role"] == "user" and ultima.get("oculta"):
         with st.spinner("A Happy está digitando..."):
             if not falar_com_happy(happy, planilha):
                 st.warning(MENSAGEM_INSTABILIDADE)
@@ -313,39 +366,47 @@ else:
                     st.rerun()
                 st.stop()
 
-    for mensagem in historico:
+    for mensagem in st.session_state.historico:
         if not mensagem.get("oculta"):
             mostrar_mensagem(mensagem)
+
+    if humano:
+        st.info(AVISO_ATENDIMENTO_HUMANO)
 
     pergunta = st.chat_input("Escreva sua mensagem")
     if pergunta:
         texto = limpar_mensagem_do_candidato(pergunta)
         if texto:
-            historico.append({"role": "user", "texto": texto, "quando": agora()})
+            st.session_state.historico.append(nova_mensagem("user", texto))
             with st.chat_message("user", avatar=AVATAR["user"]):
                 st.markdown(texto)
-            with st.chat_message("assistant", avatar=AVATAR["model"]):
-                with st.spinner("A Happy está digitando..."):
-                    ok = falar_com_happy(happy, planilha)
-                if ok:
-                    st.markdown(historico[-1]["texto"])
-                else:
-                    historico.pop()  # devolve a mensagem para o candidato reenviar
-                    st.warning(MENSAGEM_INSTABILIDADE)
-                    mostrar_erro_tecnico()
+            if humano:
+                # A Happy está em pausa: a mensagem fica salva para a recrutadora responder pelo painel.
+                registrar_conversa(planilha)
+                st.caption("✓ Mensagem enviada para a equipe.")
+            else:
+                with st.chat_message("assistant", avatar=AVATAR["model"]):
+                    with st.spinner("A Happy está digitando..."):
+                        ok = falar_com_happy(happy, planilha)
+                    if ok:
+                        st.markdown(st.session_state.historico[-1]["texto"])
+                    else:
+                        st.session_state.historico.pop()  # devolve a mensagem para o candidato reenviar
+                        st.warning(MENSAGEM_INSTABILIDADE)
+                        mostrar_erro_tecnico()
 
     # Fim da pré-entrevista: resumo para o recrutador.
     if st.session_state.get("conversa_terminou") and not st.session_state.get("resumo_salvo") and not st.session_state.get("erro_resumo"):
         with st.spinner("Enviando suas respostas para o recrutador..."):
             finalizar_pre_entrevista(happy, planilha)
-    if st.session_state.get("resumo_salvo"):
+    if st.session_state.get("resumo_salvo") and st.session_state.get("etapa") == "aguardando":
         st.caption("✓ Suas respostas foram enviadas ao recrutador. Pode deixar esta conversa aberta: se houver novidade, ela aparece aqui.")
     reserva = st.session_state.get("reserva")
     if reserva:
-        st.caption(f"✓ Entrevista registrada na agenda: {reserva['data']} às {reserva['horario']}.")
+        st.caption(f"✓ Entrevista registrada na agenda: {reserva.get('dia_da_semana', '')}, {reserva['data']} às {reserva['horario']}.")
 
     if planilha:
-        esperar_decisao(planilha)
+        verificar_novidades(planilha)
 
 # ---------------------------------------------------------------- menu lateral (equipe)
 with st.sidebar:
@@ -358,6 +419,8 @@ with st.sidebar:
             st.code(detalhe[:1500])
     if st.session_state.get("etapa"):
         st.caption(f"Etapa desta conversa: {NOME_DA_ETAPA.get(st.session_state.etapa, st.session_state.etapa)}")
+    if st.session_state.get("atendimento") == "humano":
+        st.caption("Atendimento: pessoa da equipe (Happy em pausa)")
     if st.session_state.get("ultimo_modelo"):
         st.caption(f"Última resposta gerada pelo modelo: `{st.session_state.ultimo_modelo}`")
     if st.session_state.get("erro_resumo"):

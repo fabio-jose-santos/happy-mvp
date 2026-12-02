@@ -36,6 +36,16 @@ Legenda: **Código** = garantido pelo programa · **Prompt** = garantido pelas i
 | 18c | O Gemini falha na hora da decisão | A decisão é gravada mesmo assim; a Happy escreve quando o candidato abrir | Código |
 | 18d | Recrutador desfaz a decisão depois do aviso | A mensagem enviada continua na conversa (como no WhatsApp) | Limitação |
 
+## Atendimento humano
+
+| # | Situação | O que deve acontecer | Como é tratado |
+|---|---|---|---|
+| 18e | Candidato pede para falar com uma pessoa | Alerta no painel; a recrutadora clica em "Assumir" ou escreve direto | Prompt + Código |
+| 18f | Recrutadora escreve pelo painel | A mensagem aparece no chat do candidato (🧑‍💼) e a Happy fica em pausa | Código |
+| 18g | Candidato escreve com a Happy em pausa | A mensagem fica salva e o painel mostra "aguardando a sua resposta" | Código |
+| 18h | Recrutadora devolve para a Happy | A Happy segue a conversa sem contradizer o que a pessoa da equipe disse | Código + Prompt |
+| 18i | Candidato e recrutadora escrevem ao mesmo tempo | Nenhuma mensagem some (as duas versões são juntadas) | Código |
+
 ## Agendamento
 
 | # | Situação | O que deve acontecer | Como é tratado |
@@ -46,7 +56,8 @@ Legenda: **Código** = garantido pelo programa · **Prompt** = garantido pelas i
 | 22 | Nenhum horário serve ou a agenda está vazia | Registra alerta "sem horário"; painel avisa para adicionar horários | Prompt + Código |
 | 23 | Escolha ambígua ("o de segunda") | Happy pergunta qual antes de reservar | Prompt |
 | 24 | IA diz que agendou sem reservar | O aviso "✓ Entrevista registrada na agenda" só aparece se a reserva aconteceu de verdade | Código |
-| 25 | Quer remarcar ou desistir depois de agendado | Registra alerta; recrutador cancela no painel e a Happy oferece novos horários | Prompt + Código |
+| 25 | Quer remarcar depois de agendado | A própria Happy mostra os horários livres e troca a reserva; o horário antigo é liberado e o painel recebe um aviso informativo | Código (ferramenta remarcar_horario) |
+| 25a | Quer desistir depois de agendado | Happy confirma, registra o pedido e o recrutador decide no painel | Prompt + Código |
 | 26 | Volta ao chat depois de agendado | Happy lembra dia da semana, data, horário e loja | Código + Prompt |
 
 ## Decisão e retorno

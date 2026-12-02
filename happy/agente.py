@@ -58,8 +58,7 @@ ETAPAS = ("pre_entrevista", "aguardando", "agendamento", "agendado", "retorno")
 # Instrução comum às etapas depois da pré-entrevista: tudo o que a Happy promete
 # "avisar ao recrutador" vira um alerta de verdade no painel.
 FERRAMENTA_PEDIDOS = """Ferramenta de pedidos: sempre que você disser que vai avisar ou registrar algo
-para o recrutador (remarcar, desistir, nenhum horário serve, contestar a
-decisão, falar com uma pessoa, dúvida sem resposta na FAQ, pedido de
+para o recrutador (desistir, nenhum horário serve, contestar a decisão, falar com uma pessoa, dúvida sem resposta na FAQ, pedido de
 acessibilidade ou sobre os próprios dados), use ANTES a ferramenta
 registrar_pedido_ao_recrutador, com o tipo certo e uma descrição curta, sem
 dados sensíveis. Registre cada pedido uma vez só."""
@@ -148,7 +147,10 @@ def transcrever(historico: list, nome: str) -> str:
     for m in historico:
         if m.get("oculta"):
             continue
-        quem = "Happy" if m["role"] == "model" else nome
+        if m.get("autor") == "recrutador":
+            quem = "Recrutadora (pessoa da equipe)"
+        else:
+            quem = "Happy" if m["role"] == "model" else nome
         linhas.append(f"{quem}: {m['texto']}")
     return "\n".join(linhas)
 
@@ -178,10 +180,13 @@ class Happy:
         # Mensagens seguidas do mesmo lado (ex.: conversa retomada) viram uma só, como o Gemini espera.
         conteudos = []
         for m in historico:
+            texto = m["texto"]
+            if m.get("autor") == "recrutador":  # a Happy precisa saber que isso não foi ela que escreveu
+                texto = f"[Mensagem escrita por uma pessoa da equipe de R&S, não pela Happy]: {texto}"
             if conteudos and conteudos[-1].role == m["role"]:
-                conteudos[-1].parts.append(types.Part(text=m["texto"]))
+                conteudos[-1].parts.append(types.Part(text=texto))
             else:
-                conteudos.append(types.Content(role=m["role"], parts=[types.Part(text=m["texto"])]))
+                conteudos.append(types.Content(role=m["role"], parts=[types.Part(text=texto)]))
         # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções (e as ferramentas).
         config = types.GenerateContentConfig(system_instruction=instrucoes)
         if ferramentas:

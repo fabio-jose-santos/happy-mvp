@@ -13,7 +13,7 @@ import streamlit as st
 from happy import fluxo
 from happy.agente import carregar_vaga
 from happy.conexoes import criar_happy, obter_planilha
-from happy.conversa import enviar_mensagem_da_etapa
+from happy.conversa import enviar_mensagem_da_etapa, enviar_mensagem_do_recrutador, mudar_atendimento
 from happy.planilha import FUSO, dia_da_semana, ja_passou, quando
 
 
@@ -48,7 +48,9 @@ def avisar_candidato(planilha, candidato: dict, status: str, observacao: str = "
         return " A Happy vai avisar quando o candidato abrir o chat."
     try:
         with st.spinner("A Happy está escrevendo para o candidato..."):
-            enviar_mensagem_da_etapa(happy, planilha, candidato, status, observacao)
+            enviou = enviar_mensagem_da_etapa(happy, planilha, candidato, status, observacao)
+        if not enviou:
+            return " Você está atendendo esta conversa: escreva ao candidato na área da conversa."
         return " A Happy já mandou mensagem na conversa do candidato."
     except Exception as erro:
         print(f"[Painel] aviso ao candidato falhou: {type(erro).__name__}: {erro}", flush=True)
@@ -166,11 +168,56 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
                 st.markdown(f"**Assunto:** {email[0]}")
                 st.markdown(email[1].replace("\n", "  \n"))  # mantém as quebras de linha
 
-        if conversas:
-            conversa = conversas[-1]
-            with st.expander(f"💬 Conversa com a Happy ({conversa.get('mensagens')} mensagens)"):
-                st.caption(f"Início: {conversa.get('inicio')} · última mensagem: {conversa.get('atualizado_em')}")
-                st.text(conversa.get("transcricao") or "(sem mensagens)")
+        mostrar_conversa(planilha, candidato, planilha.carregar_conversa(codigo, conversas) if conversas else None)
+
+
+def mostrar_conversa(planilha, candidato: dict, conversa):
+    """A conversa do candidato, com a opção de a recrutadora assumir e responder."""
+    codigo = candidato["codigo"]
+    humano = bool(conversa) and conversa["atendimento"] == "humano"
+    visiveis = [m for m in (conversa["historico"] if conversa else []) if not m.get("oculta")]
+    ultima_do_candidato = bool(visiveis) and visiveis[-1]["role"] == "user"
+    titulo = f"💬 Conversa ({len(visiveis)} mensagens)"
+    if humano:
+        titulo += " · 🧑‍💼 você está atendendo"
+    if humano and ultima_do_candidato:
+        titulo += " · ⏳ candidato aguardando resposta"
+    with st.expander(titulo, expanded=humano):
+        if not visiveis:
+            st.caption("O candidato ainda não conversou com a Happy.")
+        for mensagem in visiveis[-30:]:
+            if mensagem.get("autor") == "recrutador":
+                quem, avatar = "Você (recrutadora)", "🧑‍💼"
+            elif mensagem["role"] == "model":
+                quem, avatar = "Happy", "💬"
+            else:
+                quem, avatar = candidato.get("nome", "Candidato"), "🙂"
+            with st.chat_message("assistant" if mensagem["role"] == "model" else "user", avatar=avatar):
+                st.caption(f"{quem} · {mensagem.get('quando', '')}")
+                st.markdown(mensagem["texto"])
+
+        st.markdown("**Atendimento**")
+        if humano:
+            st.caption("A Happy está em pausa nesta conversa. O que você escrever aparece no chat do candidato.")
+        else:
+            st.caption("A Happy está respondendo. Se precisar, assuma a conversa: a Happy pausa e você responde.")
+        with st.form(f"responder-{codigo}", clear_on_submit=True):
+            resposta = st.text_area("Escrever ao candidato", placeholder="Ex.: Oi, Ana! Aqui é a Carla, do R&S...")
+            enviar = st.form_submit_button("Enviar mensagem (assume a conversa)" if not humano else "Enviar mensagem")
+        if enviar:
+            if not resposta.strip():
+                st.error("Escreva a mensagem antes de enviar.")
+            else:
+                executar(lambda: enviar_mensagem_do_recrutador(planilha, candidato, resposta),
+                         f"Mensagem enviada para {candidato.get('nome')}. A Happy está em pausa nesta conversa.")
+        if humano:
+            if st.button("🤖 Devolver a conversa para a Happy", key=f"devolver-{codigo}"):
+                executar(lambda: mudar_atendimento(planilha, candidato, "happy"),
+                         f"A Happy voltou a atender {candidato.get('nome')}.")
+        elif st.button("🧑‍💼 Assumir sem escrever agora", key=f"assumir-{codigo}",
+                       help="Pausa a Happy. Útil quando o candidato pediu para falar com uma pessoa."):
+            executar(lambda: mudar_atendimento(planilha, candidato, "humano"),
+                     f"Você assumiu a conversa com {candidato.get('nome')}. A Happy está em pausa.")
 
 
 # ---------------------------------------------------------------- tela
@@ -207,6 +254,16 @@ col1.metric("Aguardando decisão", sum(s in fluxo.PODE_DECIDIR for s in status_d
 col2.metric("Convidados", sum(s == fluxo.CONVIDADO for s in status_de))
 col3.metric("Entrevistas agendadas", sum(s == fluxo.AGENDADA for s in status_de))
 col4.metric("Não seguem", sum(s == fluxo.NAO_SEGUE for s in status_de))
+
+# Conversas que a recrutadora assumiu e em que o candidato está esperando resposta.
+esperando = []
+for c in candidatos:
+    conversa = planilha.carregar_conversa(c.get("codigo", ""), dados["Conversas"])
+    visiveis = [m for m in (conversa["historico"] if conversa else []) if not m.get("oculta")]
+    if conversa and conversa["atendimento"] == "humano" and visiveis and visiveis[-1]["role"] == "user":
+        esperando.append(c.get("nome", c.get("codigo")))
+if esperando:
+    st.warning(f"🧑‍💼 Aguardando a sua resposta no chat: {', '.join(esperando)}")
 
 st.subheader("Candidatos")
 # Primeiro quem precisa de decisão; depois o resto, na ordem da planilha.
