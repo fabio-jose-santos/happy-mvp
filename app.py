@@ -43,10 +43,20 @@ def falar_com_happy(happy: Happy) -> bool:
     instrucoes = montar_instrucoes(st.session_state.candidato)
     try:
         texto = happy.responder(instrucoes, st.session_state.historico)
-    except HappyIndisponivel:
+    except HappyIndisponivel as erro:
+        st.session_state.ultimo_erro = str(erro)
+        print(f"[Happy] Falha ao chamar o Gemini: {erro}", flush=True)  # aparece nos logs do Streamlit
         return False
     st.session_state.historico.append({"role": "model", "texto": texto})
     return True
+
+
+def mostrar_erro_tecnico():
+    """Mostra o motivo técnico da falha (útil para a equipe; o candidato pode ignorar)."""
+    erro = st.session_state.get("ultimo_erro")
+    if erro:
+        with st.expander("Detalhes técnicos (para a equipe)"):
+            st.code(erro[:1500])
 
 
 # ---------------------------------------------------------------- topo
@@ -92,6 +102,7 @@ if historico and historico[-1]["role"] == "user":
     with st.spinner("A Happy está digitando..."):
         if not falar_com_happy(happy):
             st.warning(MENSAGEM_INSTABILIDADE)
+            mostrar_erro_tecnico()
             if st.button("Tentar de novo"):
                 st.rerun()
             st.stop()
@@ -117,3 +128,4 @@ if pergunta:
             else:
                 historico.pop()  # devolve a mensagem para o candidato reenviar
                 st.warning(MENSAGEM_INSTABILIDADE)
+                mostrar_erro_tecnico()

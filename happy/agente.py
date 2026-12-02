@@ -94,10 +94,8 @@ class Happy:
             resposta = self._cliente.models.generate_content(
                 model=self._modelo,
                 contents=conteudos,
-                config=types.GenerateContentConfig(
-                    system_instruction=instrucoes,
-                    temperature=0.4,
-                ),
+                # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
+                config=types.GenerateContentConfig(system_instruction=instrucoes),
             )
         except Exception as erro:  # qualquer falha da API vira uma mensagem amigável no app
             raise HappyIndisponivel(str(erro)) from erro
