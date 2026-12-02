@@ -175,10 +175,13 @@ class Happy:
         """
         from google.genai import types
 
-        conteudos = [
-            types.Content(role=m["role"], parts=[types.Part(text=m["texto"])])
-            for m in historico
-        ]
+        # Mensagens seguidas do mesmo lado (ex.: conversa retomada) viram uma só, como o Gemini espera.
+        conteudos = []
+        for m in historico:
+            if conteudos and conteudos[-1].role == m["role"]:
+                conteudos[-1].parts.append(types.Part(text=m["texto"]))
+            else:
+                conteudos.append(types.Content(role=m["role"], parts=[types.Part(text=m["texto"])]))
         # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções (e as ferramentas).
         config = types.GenerateContentConfig(system_instruction=instrucoes)
         if ferramentas:

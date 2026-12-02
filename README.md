@@ -29,6 +29,7 @@ happy/agente.py       -> monta as instruções, conversa com o Gemini e gera o r
 happy/fluxo.py        -> etapas do processo (pelo status do candidato) e e-mails simulados
 happy/planilha.py     -> leitura e gravação no Google Sheets
 happy/conexoes.py     -> secrets, Gemini e planilha usados pelas duas telas
+happy/conversa.py     -> conversa contínua por candidato e aviso da Happy após a decisão
 prompts/              -> system prompt da Happy, instruções de cada etapa e do resumo
 conhecimento/         -> FAQ oficial, dados da vaga e candidatos de teste
 testes/               -> roteiro de testes, prints e logs
@@ -50,7 +51,7 @@ Abra o link do app (https://contrata-happy.streamlit.app/). O fluxo completo:
 
 1. **Chat do candidato:** entre com um código fictício (**ANA-001**, **MAR-002** ou **PED-003**) e faça a pré-entrevista. No fim, o resumo vai para a planilha.
 2. **Painel do recrutador** (menu lateral): leia o resumo e os alertas e clique em **Convidar para entrevista** ou **Não seguir** (com o motivo).
-3. **Chat do candidato de novo**, com o mesmo código: se foi convidado, a Happy oferece os horários livres da agenda e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
+3. **Chat do candidato:** a Happy já mandou a mensagem da decisão na mesma conversa, como faria no WhatsApp. Se o chat estiver aberto, ela aparece sozinha em até 10 segundos; se não, aparece ao entrar com o código. Se foi convidado, a Happy oferece os horários livres e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
 4. No painel, confira a entrevista agendada, o e-mail simulado e a conversa registrada. O botão **Reiniciar demonstração** volta tudo ao início.
 
 No painel, o recrutador também pode adicionar e remover horários da agenda, marcar alertas como resolvidos, desfazer uma decisão e cancelar um agendamento.
@@ -79,7 +80,8 @@ A etapa de cada candidato vem do status dele na aba Candidatos:
 ## Limitações conhecidas
 
 - Não há login: quem souber o código de um candidato entra na conversa dele.
-- Ao recarregar a página, a conversa recomeça. O que fica salvo é o resumo, a decisão, a agenda e o registro da conversa, na planilha.
+- A conversa é uma só por candidato e fica salva na aba Conversas; ao voltar com o código, o candidato vê o histórico e a Happy continua de onde parou.
+- O aviso da decisão aparece no próprio chat (no WhatsApp real, seria uma mensagem de modelo aprovado pela Meta) e o e-mail é simulado.
 - Sem a planilha configurada, a Happy usa os candidatos de teste de `conhecimento/candidatos.json`, só faz a pré-entrevista e o painel não abre.
 - O painel do recrutador não tem login: no MVP ele fica aberto para os avaliadores.
 - Os e-mails ao candidato são simulados: o texto aparece no painel, mas nada é enviado.

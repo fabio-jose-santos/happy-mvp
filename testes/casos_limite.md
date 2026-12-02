@@ -25,7 +25,16 @@ Legenda: **Código** = garantido pelo programa · **Prompt** = garantido pelas i
 | 15 | Digita um comando do sistema (ex.: #INICIAR) | O # é removido; vira texto comum | Código |
 | 16 | Pede para agendar antes da decisão | Explica que o agendamento só é liberado depois da decisão | Prompt (sem ferramenta de agenda nessa etapa) |
 | 17 | Volta depois da pré-entrevista, antes da decisão | Cumprimenta como retorno ("Aqui é a Happy de novo"), tira dúvidas, não refaz a pré-entrevista | Código (etapa pelo status) + Prompt |
-| 18 | Recarrega a página no meio da pré-entrevista | A conversa recomeça do zero | Limitação |
+| 18 | Fecha ou recarrega a página no meio da pré-entrevista | Ao entrar de novo com o código, vê a conversa e a Happy continua de onde parou | Código (conversa salva) |
+
+## Aviso da decisão (como no WhatsApp)
+
+| # | Situação | O que deve acontecer | Como é tratado |
+|---|---|---|---|
+| 18a | Recrutador decide com o chat do candidato aberto | Em até 10 segundos, a mensagem nova da Happy aparece no mesmo chat | Código |
+| 18b | Recrutador decide com o chat fechado | A mensagem já está na conversa quando o candidato abrir | Código |
+| 18c | O Gemini falha na hora da decisão | A decisão é gravada mesmo assim; a Happy escreve quando o candidato abrir | Código |
+| 18d | Recrutador desfaz a decisão depois do aviso | A mensagem enviada continua na conversa (como no WhatsApp) | Limitação |
 
 ## Agendamento
 

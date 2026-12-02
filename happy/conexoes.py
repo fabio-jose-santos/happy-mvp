@@ -1,6 +1,7 @@
 """Conexões usadas pelas duas telas (chat e painel): secrets, Gemini e planilha."""
 
 import json
+from pathlib import Path
 
 import streamlit as st
 
@@ -16,8 +17,16 @@ def ler_segredo(nome: str, padrao=None):
 
 
 @st.cache_resource(show_spinner=False)
-def _conectar_planilha(credenciais_json: str, planilha_id: str) -> Planilha:
+def _conectar_planilha(credenciais_json: str, planilha_id: str, versao_do_codigo: float) -> Planilha:
+    # versao_do_codigo muda sempre que happy/planilha.py é atualizado: assim a conexão guardada
+    # na memória é refeita com o código novo (sem isso, apareceria "has no attribute ...").
     return Planilha(json.loads(credenciais_json), planilha_id)
+
+
+def _versao_do_codigo() -> float:
+    import happy.planilha
+
+    return Path(happy.planilha.__file__).stat().st_mtime
 
 
 def obter_planilha():
@@ -27,7 +36,8 @@ def obter_planilha():
     if not planilha_id or not credenciais:
         return None, ("⚪", "não configurada (usando dados de teste do código)", None)
     try:
-        return _conectar_planilha(credenciais.strip(), planilha_id.strip()), ("✅", "conectada", None)
+        planilha = _conectar_planilha(credenciais.strip(), planilha_id.strip(), _versao_do_codigo())
+        return planilha, ("✅", "conectada", None)
     except Exception as erro:
         return None, ("❌", "não conectou", f"{type(erro).__name__}: {erro}")
 

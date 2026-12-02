@@ -12,7 +12,8 @@ import streamlit as st
 
 from happy import fluxo
 from happy.agente import carregar_vaga
-from happy.conexoes import obter_planilha
+from happy.conexoes import criar_happy, obter_planilha
+from happy.conversa import enviar_mensagem_da_etapa
 from happy.planilha import FUSO, dia_da_semana, ja_passou, quando
 
 
@@ -32,21 +33,42 @@ def executar(funcao, aviso: str):
         st.error("Não foi possível gravar na planilha agora. Tente de novo em alguns instantes.")
         st.caption(f"Detalhe técnico: {type(erro).__name__}: {str(erro)[:300]}")
     if deu_certo:
-        guardar_aviso(aviso)
+        if aviso:
+            guardar_aviso(aviso)
         st.rerun()
 
 
+def avisar_candidato(planilha, candidato: dict, status: str, observacao: str = "") -> str:
+    """A Happy escreve a mensagem da nova etapa na conversa do candidato (como um WhatsApp).
+
+    Se o Gemini falhar, não tem problema: o chat gera a mensagem quando o candidato abrir.
+    """
+    happy = criar_happy()
+    if not happy:
+        return " A Happy vai avisar quando o candidato abrir o chat."
+    try:
+        with st.spinner("A Happy está escrevendo para o candidato..."):
+            enviar_mensagem_da_etapa(happy, planilha, candidato, status, observacao)
+        return " A Happy já mandou mensagem na conversa do candidato."
+    except Exception as erro:
+        print(f"[Painel] aviso ao candidato falhou: {type(erro).__name__}: {erro}", flush=True)
+        return " A Happy vai avisar quando o candidato abrir o chat."
+
+
 def decidir(planilha, candidato: dict, decisao: str, motivo: str):
-    """Grava a decisão no resumo e muda o status do candidato."""
+    """Grava a decisão no resumo, muda o status e a Happy avisa o candidato na conversa."""
     codigo = candidato["codigo"]
     if decisao == "convidar":
         planilha.registrar_decisao(codigo, "convidar", motivo)
         planilha.atualizar_status_candidato(codigo, fluxo.CONVIDADO)
-        guardar_aviso(f"{candidato['nome']} foi convidado(a). Quando entrar no chat, a Happy vai oferecer os horários.")
+        aviso = f"{candidato['nome']} foi convidado(a) para a entrevista."
+        status = fluxo.CONVIDADO
     else:
         planilha.registrar_decisao(codigo, "nao seguir", motivo)
         planilha.atualizar_status_candidato(codigo, fluxo.NAO_SEGUE)
-        guardar_aviso(f"Decisão registrada. Quando {candidato['nome']} entrar no chat, a Happy dará o retorno.")
+        aviso = f"Decisão registrada para {candidato['nome']}."
+        status = fluxo.NAO_SEGUE
+    guardar_aviso(aviso + avisar_candidato(planilha, candidato, status))
 
 
 def mostrar_resumo(resumo: dict):
@@ -121,11 +143,18 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
         if status == fluxo.AGENDADA:
             if st.button("Cancelar agendamento", key=f"cancelar-{codigo}",
                          help="Libera o horário. Na próxima conversa, a Happy oferece novos horários ao candidato."):
-                executar(lambda: planilha.cancelar_reserva(codigo),
-                         f"Agendamento de {candidato.get('nome')} cancelado. O horário voltou a ficar livre.")
+                def cancelar():
+                    planilha.cancelar_reserva(codigo)
+                    mensagem = avisar_candidato(
+                        planilha, candidato, fluxo.CONVIDADO,
+                        "o recrutador precisou cancelar o horário agendado; peça desculpas e ofereça novos horários",
+                    )
+                    guardar_aviso(f"Agendamento de {candidato.get('nome')} cancelado e horário liberado.{mensagem}")
+                executar(cancelar, "")
         elif status in (fluxo.CONVIDADO, fluxo.NAO_SEGUE):
             if st.button("Desfazer decisão", key=f"desfazer-{codigo}",
-                         help="Volta o candidato para 'Aguardando sua decisão'. Use se clicou errado."):
+                         help="Volta o candidato para 'Aguardando sua decisão'. Use se clicou errado. "
+                         "A mensagem que a Happy já mandou continua na conversa."):
                 def desfazer():
                     planilha.registrar_decisao(codigo, "pendente", "")
                     planilha.atualizar_status_candidato(codigo, fluxo.AGUARDANDO_DECISAO)
@@ -138,13 +167,10 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
                 st.markdown(email[1].replace("\n", "  \n"))  # mantém as quebras de linha
 
         if conversas:
-            with st.expander(f"💬 Conversas registradas ({len(conversas)})"):
-                for conversa in reversed(conversas):
-                    st.caption(
-                        f"Início: {conversa.get('inicio')} · etapa: {conversa.get('etapa')} · "
-                        f"{conversa.get('mensagens')} mensagens · última atualização: {conversa.get('atualizado_em')}"
-                    )
-                    st.text(conversa.get("transcricao") or "(sem mensagens)")
+            conversa = conversas[-1]
+            with st.expander(f"💬 Conversa com a Happy ({conversa.get('mensagens')} mensagens)"):
+                st.caption(f"Início: {conversa.get('inicio')} · última mensagem: {conversa.get('atualizado_em')}")
+                st.text(conversa.get("transcricao") or "(sem mensagens)")
 
 
 # ---------------------------------------------------------------- tela

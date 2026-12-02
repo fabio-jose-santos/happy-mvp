@@ -5,11 +5,12 @@ A planilha faz o papel dos sistemas da Ri Happy no MVP:
 - aba Agenda: horários livres do gerente (a Happy reserva o escolhido)
 - aba Resumos: o resumo de cada pré-entrevista e a decisão do recrutador
 - aba Alertas: casos que precisam de uma pessoa
-- aba Conversas: o registro completo de cada conversa (evidência e auditoria)
+- aba Conversas: uma conversa contínua por candidato, como um chat de WhatsApp (evidência e auditoria)
 
 O acesso é feito por uma conta de serviço (a "conta robô"), configurada nos secrets.
 """
 
+import json
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -23,7 +24,7 @@ COLUNAS_RESUMO = [
 ]
 
 
-COLUNAS_CONVERSA = ["inicio", "codigo", "etapa", "atualizado_em", "mensagens", "transcricao"]
+COLUNAS_CONVERSA = ["inicio", "codigo", "etapa", "atualizado_em", "mensagens", "transcricao", "historico_json"]
 
 # Estado inicial da demonstração (usado pelo botão "Reiniciar demonstração").
 STATUS_INICIAL = "aguardando pre-entrevista"
@@ -90,12 +91,16 @@ class Planilha:
         self._garantir_aba("Conversas", COLUNAS_CONVERSA)
 
     def _garantir_aba(self, nome: str, cabecalho: list) -> None:
-        """Cria a aba com o cabeçalho se ela ainda não existir (ex.: Conversas)."""
+        """Cria a aba com o cabeçalho se ela não existir, ou completa o cabeçalho se faltar coluna."""
         try:
             nomes = [aba.title for aba in self._doc.worksheets()]
             if nome not in nomes:
                 aba = self._doc.add_worksheet(title=nome, rows=200, cols=len(cabecalho))
                 aba.update(range_name="A1", values=[cabecalho])
+            else:
+                aba = self._doc.worksheet(nome)
+                if aba.row_values(1) != cabecalho:
+                    aba.update(range_name="A1", values=[cabecalho])
         except Exception as erro:
             raise PlanilhaIndisponivel(f"Aba '{nome}': {type(erro).__name__}: {erro}") from erro
 
@@ -256,23 +261,39 @@ class Planilha:
         return {"ok": True, "data": alvo["data"], "horario": alvo["horario"],
                 "dia_da_semana": dia_da_semana(alvo), "loja": alvo.get("loja", "")}
 
-    # ------------------------------------------------------------ registro das conversas
-    def iniciar_conversa(self, codigo: str, etapa: str) -> int:
-        """Cria a linha da conversa na aba Conversas e devolve o número da linha."""
-        resposta = self._executar(
-            lambda: self._aba("Conversas").append_row(
-                [agora(), codigo, etapa, agora(), "0", ""], value_input_option="RAW"
-            )
-        )
-        return _numero_da_linha(resposta)
+    # ------------------------------------------------------------ conversas (uma por candidato)
+    def carregar_conversa(self, codigo: str):
+        """A conversa do candidato: {"linha", "etapa", "historico"} ou None se ele nunca conversou."""
+        codigo = codigo.strip().upper()
+        conversas = [c for c in self._linhas("Conversas") if c.get("codigo", "").upper() == codigo]
+        if not conversas:
+            return None
+        conversa = conversas[-1]
+        try:
+            historico = json.loads(conversa.get("historico_json") or "[]")
+        except ValueError:
+            historico = []
+        return {"linha": conversa["_linha"], "etapa": conversa.get("etapa", ""), "historico": historico}
 
-    def atualizar_conversa(self, linha: int, transcricao: str, mensagens: int) -> None:
-        self._executar(
-            lambda: self._aba("Conversas").update(
-                range_name=f"D{linha}:F{linha}", values=[[agora(), str(mensagens), transcricao[:45000]]],
-                value_input_option="RAW",
-            )
-        )
+    def salvar_conversa(self, linha, codigo: str, etapa: str, historico: list, transcricao: str) -> int:
+        """Grava a conversa inteira (texto para ler + histórico para a Happy continuar). Devolve a linha."""
+        codigo = codigo.strip().upper()
+        aba = self._aba("Conversas")
+        if linha:
+            # Confere se a linha ainda é deste candidato (ex.: a demonstração foi reiniciada no meio).
+            dono = str(self._executar(lambda: aba.acell(f"B{linha}").value) or "").strip().upper()
+            if dono != codigo:
+                existente = self.carregar_conversa(codigo)
+                linha = existente["linha"] if existente else None
+        inicio = next((m.get("quando") for m in historico if m.get("quando")), agora())
+        mensagens = str(sum(1 for m in historico if not m.get("oculta")))
+        valores = [inicio, codigo, etapa, agora(), mensagens, transcricao[:45000],
+                   json.dumps(historico, ensure_ascii=False)[:49000]]
+        if not linha:
+            resposta = self._executar(lambda: aba.append_row(valores, value_input_option="RAW"))
+            return _numero_da_linha(resposta)
+        self._executar(lambda: aba.update(range_name=f"A{linha}:G{linha}", values=[valores], value_input_option="RAW"))
+        return linha
 
     # ------------------------------------------------------------ demonstração
     def reiniciar_demonstracao(self) -> None:
