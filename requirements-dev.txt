@@ -1,0 +1,3 @@
+# Só para quem vai rodar os testes no computador (o site não precisa disto).
+-r requirements.txt
+pytest

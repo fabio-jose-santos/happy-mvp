@@ -8,11 +8,11 @@ A Happy é orientada por um **system prompt montado a cada mensagem**. Ele segue
 |---|---|---|---|
 | **R — Papel** | Quem é a Happy: IA do R&S do Grupo Ri Happy, que apoia, mas não decide | `prompts/system_prompt.md` | Fixo |
 | **A — Ação** | O que fazer na etapa atual: objetivo, primeira mensagem, passo a passo e limites | `prompts/etapas/<etapa>.md` | Por etapa |
-| **C — Contexto** | Como funciona o processo, dados do candidato e da vaga, FAQ oficial, ferramentas da etapa e quem escreve na conversa | `system_prompt.md` + `conhecimento/` + código (`happy/agente.py`) | Por candidato e etapa |
+| **C — Contexto** | Como funciona o processo, dados do candidato e da vaga, FAQ oficial, ferramentas da etapa e quem escreve na conversa | `system_prompt.md` + `conhecimento/` + código (`happy/ia/prompts.py`) | Por candidato e etapa |
 | **E — Expectativa** | Tom, tamanho, uma pergunta por vez, primeiro nome, emojis e exemplos de mensagem boa e ruim | `prompts/system_prompt.md` | Fixo |
 | **Guardrails** | 8 grupos de regras que nunca podem ser quebradas | `prompts/system_prompt.md` | Fixo |
 
-A etapa vem do **status do candidato na planilha** (`happy/fluxo.py`): pré-entrevista, aguardando decisão, agendamento, entrevista agendada ou retorno. Cada etapa tem um arquivo de **Ação** com a mesma estrutura: objetivo, primeira mensagem, passo a passo e "nesta etapa, não".
+A etapa vem do **status do candidato na planilha** (`happy/status.py`): pré-entrevista, aguardando decisão, agendamento, entrevista agendada ou retorno. Cada etapa tem um arquivo de **Ação** com a mesma estrutura: objetivo, primeira mensagem, passo a passo e "nesta etapa, não".
 
 O **resumo para o recrutador** usa um segundo prompt, também em RACE (`prompts/resumo_prompt.md`), com saída em formato fixo (JSON validado pelo código).
 

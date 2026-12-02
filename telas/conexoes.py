@@ -1,12 +1,12 @@
-"""Conexões usadas pelas duas telas (chat e painel): secrets, Gemini e planilha."""
+"""Conexões usadas pelas duas telas: os secrets do Streamlit, a Happy (Gemini) e a planilha."""
 
 import json
-from pathlib import Path
 
 import streamlit as st
 
-from happy.agente import MODELO_PADRAO, MODELOS_RESERVA, Happy
-from happy.planilha import Planilha
+from happy.arquivos import RAIZ
+from happy.dados import Planilha
+from happy.ia import MODELO_PADRAO, MODELOS_RESERVA, Happy
 
 
 def ler_segredo(nome: str, padrao=None):
@@ -16,17 +16,16 @@ def ler_segredo(nome: str, padrao=None):
         return padrao
 
 
+def _versao_do_codigo() -> float:
+    """Muda sempre que algum arquivo de happy/ é atualizado."""
+    return max(arquivo.stat().st_mtime for arquivo in (RAIZ / "happy").rglob("*.py"))
+
+
 @st.cache_resource(show_spinner=False)
 def _conectar_planilha(credenciais_json: str, planilha_id: str, versao_do_codigo: float) -> Planilha:
-    # versao_do_codigo muda sempre que happy/planilha.py é atualizado: assim a conexão guardada
-    # na memória é refeita com o código novo (sem isso, apareceria "has no attribute ...").
+    # A conexão fica guardada na memória para o app ser rápido. versao_do_codigo faz ela ser
+    # refeita quando o código muda (sem isso, apareceria "has no attribute ..." depois de atualizar).
     return Planilha(json.loads(credenciais_json), planilha_id)
-
-
-def _versao_do_codigo() -> float:
-    import happy.planilha
-
-    return Path(happy.planilha.__file__).stat().st_mtime
 
 
 def obter_planilha():

@@ -21,21 +21,22 @@ Depois que o recrutador aprova um currículo, a Happy faz a pré-entrevista pelo
 
 ## Estrutura do repositório
 
+O código é dividido em módulos, cada um com uma responsabilidade. Cada pasta tem um README explicando o que tem dentro, e [`docs/arquitetura.md`](docs/arquitetura.md) mostra como os módulos se ligam e **onde mexer para mudar cada coisa**.
+
 ```text
-app.py                -> ponto de entrada: menu com as duas telas
-telas/chat.py         -> chat do candidato com a Happy
-telas/painel.py       -> painel do recrutador (resumos, alertas, decisão, agenda)
-happy/agente.py       -> monta as instruções, conversa com o Gemini e gera o resumo
-happy/fluxo.py        -> etapas do processo (pelo status do candidato) e e-mails simulados
-happy/planilha.py     -> leitura e gravação no Google Sheets
-happy/conexoes.py     -> secrets, Gemini e planilha usados pelas duas telas
-happy/conversa.py     -> conversa contínua por candidato e aviso da Happy após a decisão
-prompts/              -> system prompt da Happy (RACE + guardrails), ações de cada etapa e prompt do resumo
-docs/prompt_da_happy.md -> como o prompt é montado, os guardrails e um exemplo completo
-conhecimento/         -> FAQ oficial, dados da vaga e candidatos de teste
-testes/               -> roteiro de testes, prints e logs
-docs/                 -> diagramas e evidências
-requirements.txt      -> dependências
+app.py                 -> ponto de entrada: menu com as duas telas
+telas/                 -> o que aparece no site (chat do candidato e painel do recrutador)
+happy/                 -> o "cérebro" do MVP, sem nada de tela
+  arquivos.py, datas.py, status.py  -> base usada por todos
+  ia/                  -> tudo o que fala com o Gemini (prompt, respostas, resumo)
+  dados/               -> tudo o que lê e grava na planilha (uma parte por aba)
+  processo/            -> regras do processo seletivo (conversa, ferramentas, decisões, e-mails)
+prompts/               -> instruções da Happy em texto (RACE + guardrails), uma ação por etapa
+conhecimento/          -> FAQ oficial, dados da vaga e candidatos de teste
+testes/                -> testes automáticos e roteiro de casos-limite
+docs/                  -> arquitetura, explicação do prompt e evidências
+requirements.txt       -> dependências do site
+requirements-dev.txt   -> dependências para rodar os testes
 ```
 
 ## Tecnologias
@@ -52,7 +53,7 @@ Abra o link do app (https://contrata-happy.streamlit.app/). O fluxo completo:
 
 1. **Chat do candidato:** entre com um código fictício (**ANA-001**, **MAR-002** ou **PED-003**) e faça a pré-entrevista. No fim, o resumo vai para a planilha.
 2. **Painel do recrutador** (menu lateral): leia o resumo e os alertas e clique em **Convidar para entrevista** ou **Não seguir** (com o motivo).
-3. **Chat do candidato:** a Happy já mandou a mensagem da decisão na mesma conversa, como faria no WhatsApp. Se o chat estiver aberto, ela aparece sozinha em até 10 segundos; se não, aparece ao entrar com o código. Se foi convidado, a Happy oferece os horários livres e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
+3. **Chat do candidato:** a Happy já mandou a mensagem da decisão na mesma conversa, como faria no WhatsApp. Se o chat estiver aberto, ela aparece sozinha em até 15 segundos; se não, aparece ao entrar com o código. Se foi convidado, a Happy oferece os horários livres e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
 4. No painel, confira a entrevista agendada, o e-mail simulado e a conversa registrada. O botão **Reiniciar demonstração** volta tudo ao início.
 
 No painel, o recrutador também pode adicionar e remover horários da agenda, marcar alertas como resolvidos, desfazer uma decisão e cancelar um agendamento.
@@ -79,6 +80,15 @@ A etapa de cada candidato vem do status dele na aba Candidatos:
    - `GEMINI_API_KEY = "sua-chave"`
    - opcional, para gravar na planilha: `PLANILHA_ID = "id-da-planilha"` e `GCP_SERVICE_ACCOUNT_JSON = '''conteúdo do arquivo .json da conta de serviço'''`
 4. Rode: `streamlit run app.py`
+
+## Testes automáticos
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Usam uma planilha e uma Happy de mentira, então rodam sem internet. No GitHub, rodam sozinhos a cada mudança (aba **Actions**). Detalhes em [`testes/README.md`](testes/README.md).
 
 ## Limitações conhecidas
 

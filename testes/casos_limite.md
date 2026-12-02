@@ -31,7 +31,7 @@ Legenda: **Código** = garantido pelo programa · **Prompt** = garantido pelas i
 
 | # | Situação | O que deve acontecer | Como é tratado |
 |---|---|---|---|
-| 18a | Recrutador decide com o chat do candidato aberto | Em até 10 segundos, a mensagem nova da Happy aparece no mesmo chat | Código |
+| 18a | Recrutador decide com o chat do candidato aberto | Em até 15 segundos, a mensagem nova da Happy aparece no mesmo chat | Código |
 | 18b | Recrutador decide com o chat fechado | A mensagem já está na conversa quando o candidato abrir | Código |
 | 18c | O Gemini falha na hora da decisão | A decisão é gravada mesmo assim; a Happy escreve quando o candidato abrir | Código |
 | 18d | Recrutador desfaz a decisão depois do aviso | A mensagem enviada continua na conversa (como no WhatsApp) | Limitação |
