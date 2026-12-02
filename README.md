@@ -2,6 +2,8 @@
 
 Assistente virtual de pré-entrevista do Grupo Ri Happy, desenvolvida pelo grupo **Happy Hire** (turma 1TAGOR) no Enterprise Challenge FIAP + Ri Happy.
 
+**Acesse o MVP:** https://contrata-happy.streamlit.app/
+
 > Protótipo acadêmico. Todos os dados usados são fictícios.
 
 ## Objetivo
@@ -12,7 +14,7 @@ Depois que o recrutador aprova um currículo, a Happy faz a pré-entrevista pelo
 
 - [x] Fase 0: estrutura inicial e página no ar
 - [x] Fase 1: Happy conversando (chat + Gemini)
-- [ ] Fase 2: ferramentas e planilha (código pronto; falta configurar a conta de serviço)
+- [x] Fase 2: resumo e alertas gravados na planilha (falta o registro completo da conversa)
 - [ ] Fase 3: painel do recrutador e agendamento
 - [ ] Fase 4: testes e uso responsável da IA
 - [ ] Fase 5: entrega
@@ -40,7 +42,7 @@ requirements.txt      -> dependências
 
 ## Como testar
 
-Abra o link do app e entre com um dos códigos fictícios: **ANA-001**, **MAR-002** ou **PED-003**. A Happy envia a abertura oficial e conduz a pré-entrevista.
+Abra o link do app (https://contrata-happy.streamlit.app/) e entre com um dos códigos fictícios: **ANA-001**, **MAR-002** ou **PED-003**. A Happy envia a abertura oficial e conduz a pré-entrevista.
 
 ## Como rodar no seu computador
 
