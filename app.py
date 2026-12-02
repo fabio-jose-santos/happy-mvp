@@ -9,8 +9,8 @@ import streamlit as st
 from happy.agente import (
     MENSAGEM_INSTABILIDADE,
     MODELO_PADRAO,
+    MODELO_RESERVA,
     Happy,
-    HappyIndisponivel,
     buscar_candidato,
     limpar_mensagem_do_candidato,
     montar_instrucoes,
@@ -28,11 +28,6 @@ def ler_segredo(nome: str, padrao=None):
         return padrao
 
 
-@st.cache_resource
-def criar_happy(api_key: str, modelo: str) -> Happy:
-    return Happy(api_key=api_key, modelo=modelo)
-
-
 def recomecar():
     for chave in ("candidato", "historico"):
         st.session_state.pop(chave, None)
@@ -43,8 +38,8 @@ def falar_com_happy(happy: Happy) -> bool:
     instrucoes = montar_instrucoes(st.session_state.candidato)
     try:
         texto = happy.responder(instrucoes, st.session_state.historico)
-    except HappyIndisponivel as erro:
-        st.session_state.ultimo_erro = str(erro)
+    except Exception as erro:  # qualquer falha vira mensagem amigável, nunca tela de erro
+        st.session_state.ultimo_erro = f"{type(erro).__name__}: {erro}"
         print(f"[Happy] Falha ao chamar o Gemini: {erro}", flush=True)  # aparece nos logs do Streamlit
         return False
     st.session_state.historico.append({"role": "model", "texto": texto})
@@ -74,7 +69,11 @@ if not api_key:
     st.error("A chave do Gemini não foi configurada nos secrets do Streamlit.")
     st.stop()
 
-happy = criar_happy(api_key, ler_segredo("GEMINI_MODEL", MODELO_PADRAO))
+happy = Happy(
+    api_key=api_key,
+    modelo=ler_segredo("GEMINI_MODEL", MODELO_PADRAO),
+    modelo_reserva=ler_segredo("GEMINI_MODEL_RESERVA", MODELO_RESERVA),
+)
 
 # ---------------------------------------------------------------- identificação
 if not st.session_state.get("candidato"):

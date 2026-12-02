@@ -53,4 +53,4 @@ Abra o link do app e entre com um dos códigos fictícios: **ANA-001**, **MAR-00
 - As respostas ainda não são salvas: ao recarregar a página, a conversa recomeça (a planilha entra na Fase 2).
 - Os candidatos de teste ficam em `conhecimento/candidatos.json` até a ligação com a planilha.
 - O resumo para o recrutador e o agendamento chegam nas Fases 2 e 3.
-- O modelo usado é o `gemini-3.8-flash`; dá para trocar pelo secret opcional `GEMINI_MODEL`.
+- O modelo principal é o `gemini-3.8-flash`. Se ele estiver sobrecarregado ou sem cota, a Happy usa o reserva `gemini-3.7-flash`. Os dois podem ser trocados pelos secrets opcionais `GEMINI_MODEL` e `GEMINI_MODEL_RESERVA`.

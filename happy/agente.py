@@ -12,6 +12,10 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODELO_PADRAO = "gemini-3.8-flash"
+# Usado quando o modelo principal está sobrecarregado ou sem cota.
+MODELO_RESERVA = "gemini-3.7-flash"
+# Erros em que vale tentar o modelo reserva: limite atingido (429) e instabilidade do Google (5xx).
+CODIGOS_PARA_RESERVA = {429, 500, 502, 503, 504}
 
 # Mensagem fixa mostrada quando o Gemini não responde (teste 12 do plano).
 MENSAGEM_INSTABILIDADE = (
@@ -72,12 +76,13 @@ def limpar_mensagem_do_candidato(texto: str) -> str:
 class Happy:
     """Conversa com o Gemini usando as instruções da Happy."""
 
-    def __init__(self, api_key: str, modelo: str = MODELO_PADRAO):
+    def __init__(self, api_key: str, modelo: str = MODELO_PADRAO, modelo_reserva: str = MODELO_RESERVA):
         # Import aqui dentro para que o resto do arquivo funcione mesmo sem a biblioteca (útil em testes).
         from google import genai
 
         self._cliente = genai.Client(api_key=api_key)
-        self._modelo = modelo
+        self._modelos = [modelo] + ([modelo_reserva] if modelo_reserva and modelo_reserva != modelo else [])
+        self.ultimo_modelo = None  # qual modelo respondeu por último (aparece no menu lateral)
 
     def responder(self, instrucoes: str, historico: list) -> str:
         """Gera a próxima mensagem da Happy.
@@ -90,17 +95,24 @@ class Happy:
             types.Content(role=m["role"], parts=[types.Part(text=m["texto"])])
             for m in historico
         ]
-        try:
-            resposta = self._cliente.models.generate_content(
-                model=self._modelo,
-                contents=conteudos,
-                # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
-                config=types.GenerateContentConfig(system_instruction=instrucoes),
-            )
-        except Exception as erro:  # qualquer falha da API vira uma mensagem amigável no app
-            raise HappyIndisponivel(str(erro)) from erro
-
-        texto = (getattr(resposta, "text", None) or "").strip()
-        if not texto:
-            raise HappyIndisponivel("O modelo devolveu uma resposta vazia.")
-        return texto
+        falhas = []
+        for modelo in self._modelos:
+            try:
+                resposta = self._cliente.models.generate_content(
+                    model=modelo,
+                    contents=conteudos,
+                    # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
+                    config=types.GenerateContentConfig(system_instruction=instrucoes),
+                )
+                texto = (getattr(resposta, "text", None) or "").strip()
+            except Exception as erro:
+                codigo = getattr(erro, "code", None)
+                falhas.append(f"{modelo}: {codigo or ''} {erro}".strip())
+                if codigo in CODIGOS_PARA_RESERVA:
+                    continue  # tenta o próximo modelo
+                break  # erro que outro modelo não resolve (ex.: chave inválida)
+            if texto:
+                self.ultimo_modelo = modelo
+                return texto
+            falhas.append(f"{modelo}: resposta vazia")
+        raise HappyIndisponivel(" | ".join(falhas))
