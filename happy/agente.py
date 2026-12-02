@@ -55,17 +55,40 @@ def buscar_candidato(codigo: str):
 
 ETAPAS = ("pre_entrevista", "aguardando", "agendamento", "agendado", "retorno")
 
-# Instrução comum às etapas depois da pré-entrevista: tudo o que a Happy promete
-# "avisar ao recrutador" vira um alerta de verdade no painel.
-FERRAMENTA_PEDIDOS = """Ferramenta de pedidos: sempre que você disser que vai avisar ou registrar algo
-para o recrutador (desistir, nenhum horário serve, contestar a decisão, falar com uma pessoa, dúvida sem resposta na FAQ, pedido de
-acessibilidade ou sobre os próprios dados), use ANTES a ferramenta
-registrar_pedido_ao_recrutador, com o tipo certo e uma descrição curta, sem
-dados sensíveis. Registre cada pedido uma vez só."""
+# Ferramentas que a Happy pode usar em cada etapa (o código só entrega estas; ver telas/chat.py).
+_PEDIDOS = (
+    "- registrar_pedido_ao_recrutador(tipo, descricao): use ANTES de dizer que vai avisar ou registrar "
+    "algo para o recrutador (desistir, nenhum horário serve, contestar a decisão, falar com uma pessoa, "
+    "dúvida sem resposta na FAQ, acessibilidade, pedido sobre os próprios dados, caso sensível). "
+    "Descrição curta, sem dados sensíveis, um registro por pedido."
+)
+_LISTAR = "- listar_horarios_livres(): os horários livres do gerente, do mais próximo ao mais distante."
+FERRAMENTAS_POR_ETAPA = {
+    "pre_entrevista": (
+        "Nenhuma. Nesta etapa você só conversa. O resumo e os alertas para o recrutador são gerados "
+        "automaticamente ao final, então pode dizer que vai registrar uma informação para o recrutador."
+    ),
+    "aguardando": _PEDIDOS,
+    "agendamento": "\n".join([
+        _LISTAR,
+        "- reservar_horario(data, horario): reserva o horário escolhido. Só confirme se devolver ok = true.",
+        _PEDIDOS,
+    ]),
+    "agendado": "\n".join([
+        _LISTAR,
+        "- remarcar_horario(data, horario): troca a entrevista para o horário escolhido e libera o anterior. "
+        "Só confirme se devolver ok = true.",
+        _PEDIDOS,
+    ]),
+    "retorno": _PEDIDOS,
+}
 
 
 def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: dict = None) -> str:
-    """Junta o system prompt com os dados do candidato, da vaga, a FAQ e as instruções da etapa.
+    """Monta o system prompt da Happy (estrutura RACE + guardrails, em prompts/system_prompt.md).
+
+    R (papel) e E (expectativa) e os guardrails são fixos. A (ação) vem de prompts/etapas/<etapa>.md
+    e C (contexto) recebe os dados do candidato e da vaga, a FAQ e as ferramentas da etapa.
 
     etapa: em que ponto do processo o candidato está (ver happy/fluxo.py).
     extras: informações a mais para a etapa (ex.: horário agendado, motivo do recrutador).
@@ -88,7 +111,7 @@ def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: di
         prompt.replace("{{DADOS_DA_CONVERSA}}", "\n".join(linhas))
         .replace("{{FAQ}}", _ler("conhecimento/faq.md").strip())
         .replace("{{ETAPA}}", _ler(f"prompts/etapas/{etapa}.md").strip())
-        .replace("{{FERRAMENTA_PEDIDOS}}", FERRAMENTA_PEDIDOS)
+        .replace("{{FERRAMENTAS}}", FERRAMENTAS_POR_ETAPA[etapa])
     )
 
 
@@ -198,8 +221,9 @@ class Happy:
         from google.genai import types
 
         transcricao = transcrever(historico, nome)
+        requisitos = " e ".join(carregar_vaga()["requisitos"])
         config = types.GenerateContentConfig(
-            system_instruction=_ler("prompts/resumo_prompt.md"),
+            system_instruction=_ler("prompts/resumo_prompt.md").replace("{{REQUISITOS}}", requisitos),
             response_mime_type="application/json",
             response_schema=_modelo_do_resumo(),
         )

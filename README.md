@@ -30,7 +30,8 @@ happy/fluxo.py        -> etapas do processo (pelo status do candidato) e e-mails
 happy/planilha.py     -> leitura e gravação no Google Sheets
 happy/conexoes.py     -> secrets, Gemini e planilha usados pelas duas telas
 happy/conversa.py     -> conversa contínua por candidato e aviso da Happy após a decisão
-prompts/              -> system prompt da Happy, instruções de cada etapa e do resumo
+prompts/              -> system prompt da Happy (RACE + guardrails), ações de cada etapa e prompt do resumo
+docs/prompt_da_happy.md -> como o prompt é montado, os guardrails e um exemplo completo
 conhecimento/         -> FAQ oficial, dados da vaga e candidatos de teste
 testes/               -> roteiro de testes, prints e logs
 docs/                 -> diagramas e evidências
