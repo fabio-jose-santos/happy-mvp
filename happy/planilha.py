@@ -15,6 +15,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 FUSO = ZoneInfo("America/Sao_Paulo")
+DIAS_DA_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
 COLUNAS_RESUMO = [
     "codigo", "data", "escala_6x1", "ensino_medio", "localizacao", "experiencia",
@@ -56,6 +57,25 @@ def _para_dicionarios(valores: list) -> list:
 
 def agora() -> str:
     return datetime.now(FUSO).strftime("%d/%m/%Y %H:%M")
+
+
+def quando(horario: dict):
+    """Converte a data e o horário da agenda (ex.: 01/03/2027 e 10:00) em data e hora. None se não der."""
+    try:
+        return datetime.strptime(f"{horario.get('data', '').strip()} {horario.get('horario', '').strip()}",
+                                 "%d/%m/%Y %H:%M").replace(tzinfo=FUSO)
+    except ValueError:
+        return None
+
+
+def dia_da_semana(horario: dict) -> str:
+    momento = quando(horario)
+    return DIAS_DA_SEMANA[momento.weekday()] if momento else ""
+
+
+def ja_passou(horario: dict) -> bool:
+    momento = quando(horario)
+    return bool(momento and momento <= datetime.now(FUSO))
 
 
 class Planilha:
@@ -123,6 +143,10 @@ class Planilha:
     def registrar_alerta(self, codigo: str, tipo: str, descricao: str) -> None:
         self._acrescentar("Alertas", [agora(), codigo, tipo, descricao, "não"])
 
+    def resolver_alerta(self, linha: int) -> None:
+        """Marca o alerta como resolvido (coluna E) quando o recrutador já cuidou dele."""
+        self._executar(lambda: self._aba("Alertas").update_cell(linha, 5, "sim"))
+
     def registrar_decisao(self, codigo: str, decisao: str, motivo: str = "") -> None:
         """Grava a decisão do recrutador no resumo mais recente do candidato."""
         resumo = self.resumo_do_candidato(codigo)
@@ -156,11 +180,40 @@ class Planilha:
 
     # ------------------------------------------------------------ agenda
     def horarios_livres(self) -> list:
-        return [
-            {"data": h["data"], "horario": h["horario"], "gerente": h.get("gerente", ""), "loja": h.get("loja", "")}
+        """Horários livres que ainda não passaram, do mais próximo para o mais distante."""
+        livres = [
+            {"data": h["data"], "horario": h["horario"], "dia_da_semana": dia_da_semana(h),
+             "gerente": h.get("gerente", ""), "loja": h.get("loja", "")}
             for h in self._linhas("Agenda")
-            if h.get("status", "").lower() == "livre"
+            if h.get("status", "").lower() == "livre" and not ja_passou(h)
         ]
+        return sorted(livres, key=lambda h: quando(h) or datetime.max.replace(tzinfo=FUSO))
+
+    def adicionar_horario(self, data: str, horario: str, gerente: str, loja: str) -> None:
+        """Acrescenta um horário livre na agenda (feito pelo recrutador no painel)."""
+        for h in self._linhas("Agenda"):
+            if h.get("data", "").strip() == data and h.get("horario", "").strip() == horario:
+                raise ValueError(f"O horário {data} às {horario} já existe na agenda.")
+        self._acrescentar("Agenda", [data, horario, gerente, loja, "livre", ""])
+
+    def remover_horario(self, data: str, horario: str) -> None:
+        """Remove um horário da agenda. Só horários livres podem ser removidos."""
+        for h in self._linhas("Agenda"):
+            if h.get("data", "").strip() == data and h.get("horario", "").strip() == horario:
+                if h.get("status", "").lower() != "livre":
+                    raise ValueError("Esse horário já foi reservado. Cancele o agendamento antes de remover.")
+                self._executar(lambda: self._aba("Agenda").delete_rows(h["_linha"]))
+                return
+        raise ValueError("Horário não encontrado na agenda.")
+
+    def cancelar_reserva(self, codigo: str) -> None:
+        """Libera o horário do candidato e o devolve para a etapa de escolher horário."""
+        h = self.horario_do_candidato(codigo)
+        if h:
+            linha = h["_linha"]
+            self._executar(lambda: self._aba("Agenda").update(
+                range_name=f"E{linha}:F{linha}", values=[["livre", ""]], value_input_option="RAW"))
+        self.atualizar_status_candidato(codigo, "convidado para entrevista")
 
     def horario_do_candidato(self, codigo: str):
         codigo = codigo.strip().upper()
@@ -187,6 +240,8 @@ class Planilha:
                 break
         if not alvo:
             return {"ok": False, "motivo": "esse horário não existe na agenda"}
+        if ja_passou(alvo):
+            return {"ok": False, "motivo": "esse horário já passou"}
         if alvo.get("status", "").lower() != "livre":
             return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
         linha = alvo["_linha"]
@@ -198,7 +253,8 @@ class Planilha:
         if str(confirmado).strip().upper() != codigo:
             return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
         self.atualizar_status_candidato(codigo, "entrevista agendada")
-        return {"ok": True, "data": alvo["data"], "horario": alvo["horario"], "loja": alvo.get("loja", "")}
+        return {"ok": True, "data": alvo["data"], "horario": alvo["horario"],
+                "dia_da_semana": dia_da_semana(alvo), "loja": alvo.get("loja", "")}
 
     # ------------------------------------------------------------ registro das conversas
     def iniciar_conversa(self, codigo: str, etapa: str) -> int:

@@ -55,6 +55,15 @@ def buscar_candidato(codigo: str):
 
 ETAPAS = ("pre_entrevista", "aguardando", "agendamento", "agendado", "retorno")
 
+# Instrução comum às etapas depois da pré-entrevista: tudo o que a Happy promete
+# "avisar ao recrutador" vira um alerta de verdade no painel.
+FERRAMENTA_PEDIDOS = """Ferramenta de pedidos: sempre que você disser que vai avisar ou registrar algo
+para o recrutador (remarcar, desistir, nenhum horário serve, contestar a
+decisão, falar com uma pessoa, dúvida sem resposta na FAQ, pedido de
+acessibilidade ou sobre os próprios dados), use ANTES a ferramenta
+registrar_pedido_ao_recrutador, com o tipo certo e uma descrição curta, sem
+dados sensíveis. Registre cada pedido uma vez só."""
+
 
 def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: dict = None) -> str:
     """Junta o system prompt com os dados do candidato, da vaga, a FAQ e as instruções da etapa.
@@ -67,6 +76,7 @@ def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: di
     vaga = carregar_vaga()
     linhas = [
         f"- Candidato(a): {candidato['nome']}",
+        f"- Primeiro nome: {candidato['nome'].split()[0] if candidato.get('nome') else ''}",
         f"- Vaga: {vaga['vaga']}",
         f"- Loja: {vaga['loja']} (na abertura, use: {vaga['loja_curta']})",
         f"- Contrato: {vaga['contrato']}",
@@ -79,6 +89,7 @@ def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: di
         prompt.replace("{{DADOS_DA_CONVERSA}}", "\n".join(linhas))
         .replace("{{FAQ}}", _ler("conhecimento/faq.md").strip())
         .replace("{{ETAPA}}", _ler(f"prompts/etapas/{etapa}.md").strip())
+        .replace("{{FERRAMENTA_PEDIDOS}}", FERRAMENTA_PEDIDOS)
     )
 
 

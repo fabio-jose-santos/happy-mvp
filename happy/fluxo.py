@@ -52,6 +52,15 @@ def etapa_do_status(status: str) -> str:
     return ETAPA_POR_STATUS.get(normalizar_status(status), "pre_entrevista")
 
 
+ASSINATURA = "Um abraço,\nEquipe de Recrutamento & Seleção | Grupo Ri Happy"
+
+
+def _limpar_motivo(motivo: str) -> str:
+    """Deixa o motivo como uma frase: primeira letra maiúscula e um ponto só no fim."""
+    motivo = (motivo or "").strip().rstrip(".!;, ")
+    return f"{motivo[0].upper()}{motivo[1:]}." if motivo else ""
+
+
 def email_simulado(nome: str, status: str, motivo: str = "", horario: dict = None):
     """Texto do e-mail que seria enviado ao candidato (no MVP, só aparece no painel).
 
@@ -61,24 +70,39 @@ def email_simulado(nome: str, status: str, motivo: str = "", horario: dict = Non
     primeiro_nome = (nome or "").split(" ")[0]
     if status == CONVIDADO:
         return (
-            "Ri Happy | Você foi convidado(a) para a entrevista",
-            f"Olá, {primeiro_nome}! O recrutador analisou sua pré-entrevista e convidou você para "
-            f"uma entrevista presencial com o gerente da loja. Para escolher o melhor horário, "
-            f"acesse {LINK_DO_APP} com o seu código e fale com a Happy.",
+            "Ri Happy | Você foi convidado(a) para a próxima etapa! 🎉",
+            f"Oi, {primeiro_nome}! Tudo bem?\n\n"
+            f"Temos uma ótima notícia: o recrutador gostou de conhecer você na pré-entrevista e quer te "
+            f"convidar para uma entrevista presencial com o gerente da loja.\n\n"
+            f"Para escolher o dia e o horário que ficam melhores para você, é só acessar {LINK_DO_APP} "
+            f"com o seu código e falar com a Happy. Leva menos de 2 minutos.\n\n"
+            f"Estamos na torcida por você!\n\n{ASSINATURA}",
         )
     if status == AGENDADA and horario:
+        from happy.planilha import dia_da_semana  # import aqui para não criar dependência circular
+
+        dia = dia_da_semana(horario)
         return (
-            "Ri Happy | Entrevista confirmada",
-            f"Olá, {primeiro_nome}! Sua entrevista com o gerente está confirmada para "
-            f"{horario.get('data')} às {horario.get('horario')}, na loja Ri Happy do {horario.get('loja')}. "
-            f"Leve um documento com foto. Se precisar remarcar, fale com a Happy em {LINK_DO_APP}.",
+            "Ri Happy | Sua entrevista está confirmada",
+            f"Oi, {primeiro_nome}!\n\n"
+            f"Sua entrevista com o gerente está confirmada:\n"
+            f"📅 {dia + ', ' if dia else ''}{horario.get('data')} às {horario.get('horario')}\n"
+            f"📍 Loja Ri Happy do {horario.get('loja')}\n\n"
+            f"Leve um documento com foto e, se puder, chegue uns 10 minutos antes. "
+            f"Se precisar remarcar, é só falar com a Happy em {LINK_DO_APP}.\n\n"
+            f"Boa entrevista!\n\n{ASSINATURA}",
         )
     if status == NAO_SEGUE:
+        explicacao = _limpar_motivo(motivo)
         return (
-            "Ri Happy | Retorno sobre o processo seletivo",
-            f"Olá, {primeiro_nome}. Agradecemos muito sua participação no processo seletivo do Grupo Ri Happy. "
-            f"Nesta vaga, o processo não vai seguir. Motivo informado pelo recrutador: {motivo or 'não informado'}. "
-            f"Desejamos sucesso na sua caminhada.",
+            "Ri Happy | Retorno sobre o seu processo seletivo",
+            f"Oi, {primeiro_nome}! Tudo bem?\n\n"
+            f"Muito obrigada pelo seu tempo e pelo interesse em fazer parte do Grupo Ri Happy. "
+            f"Foi bom conhecer um pouco da sua história.\n\n"
+            f"Depois de analisar sua pré-entrevista com cuidado, o recrutador decidiu não seguir com a sua "
+            f"candidatura para esta vaga. {explicacao}\n\n"
+            f"Sabemos que esse não é o retorno que você esperava, e agradecemos muito a sua participação. "
+            f"Desejamos muito sucesso na sua caminhada!\n\n{ASSINATURA}",
         )
     return None
 
@@ -90,6 +114,10 @@ NOME_DO_ALERTA = {
     "caso_sensivel": "Caso sensível",
     "dados_pessoais": "Pedido sobre dados pessoais (LGPD)",
     "conversa_incompleta": "Conversa incompleta",
+    "remarcar": "Pediu para remarcar a entrevista",
+    "desistencia": "Desistiu da vaga",
+    "sem_horario": "Nenhum horário serviu",
+    "contestacao": "Pediu mais detalhes sobre a decisão",
 }
 
 # Campos do resumo, na ordem em que aparecem no painel.

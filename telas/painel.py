@@ -6,14 +6,34 @@ planilha e a Happy passa a tratar o candidato na etapa certa (agendamento ou ret
 No MVP, o painel fica aberto para os avaliadores e os e-mails são simulados.
 """
 
+from datetime import datetime, time
+
 import streamlit as st
 
 from happy import fluxo
+from happy.agente import carregar_vaga
 from happy.conexoes import obter_planilha
+from happy.planilha import FUSO, dia_da_semana, ja_passou, quando
 
 
 def guardar_aviso(texto: str):
     st.session_state.aviso_painel = texto
+
+
+def executar(funcao, aviso: str):
+    """Roda uma ação na planilha; se der certo, mostra o aviso e recarrega o painel."""
+    deu_certo = False
+    try:
+        funcao()
+        deu_certo = True
+    except ValueError as erro:  # regra do negócio (ex.: horário repetido)
+        st.error(str(erro))
+    except Exception as erro:
+        st.error("Não foi possível gravar na planilha agora. Tente de novo em alguns instantes.")
+        st.caption(f"Detalhe técnico: {type(erro).__name__}: {str(erro)[:300]}")
+    if deu_certo:
+        guardar_aviso(aviso)
+        st.rerun()
 
 
 def decidir(planilha, candidato: dict, decisao: str, motivo: str):
@@ -55,7 +75,13 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
             st.success(f"📅 Entrevista com o gerente: {horario['data']} às {horario['horario']}")
 
         for alerta in alertas:
-            st.warning(f"⚠️ **{fluxo.NOME_DO_ALERTA.get(alerta.get('tipo'), alerta.get('tipo'))}:** {alerta.get('descricao', '')}")
+            col_alerta, col_botao = st.columns([4, 1])
+            col_alerta.warning(
+                f"⚠️ **{fluxo.NOME_DO_ALERTA.get(alerta.get('tipo'), alerta.get('tipo'))}:** {alerta.get('descricao', '')}  \n"
+                f"_{alerta.get('data_hora', '')}_"
+            )
+            if col_botao.button("Resolvido", key=f"resolver-{alerta['_linha']}", help="Marca o alerta como resolvido"):
+                executar(lambda: planilha.resolver_alerta(alerta["_linha"]), "Alerta marcado como resolvido.")
 
         if resumo:
             with st.expander("Resumo da pré-entrevista", expanded=status in fluxo.PODE_DECIDIR):
@@ -71,8 +97,9 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
                 st.markdown("**Sua decisão**")
                 motivo = st.text_area(
                     "Motivo (obrigatório para 'Não seguir')",
-                    placeholder="Ex.: neste momento buscamos pessoas com ensino médio completo.",
-                    help="No caso de 'Não seguir', este texto é enviado ao candidato. Escreva de forma objetiva e respeitosa.",
+                    placeholder="Ex.: Neste momento, buscamos pessoas com ensino médio completo.",
+                    help="No caso de 'Não seguir', esta frase vai para o candidato, no e-mail e na conversa com a Happy. "
+                    "Escreva como se falasse com ele: objetiva e respeitosa.",
                 )
                 col1, col2 = st.columns(2)
                 convidar = col1.form_submit_button("✅ Convidar para entrevista", type="primary", use_container_width=True)
@@ -91,10 +118,24 @@ def mostrar_candidato(planilha, candidato: dict, dados: dict):
                     if gravou:
                         st.rerun()
 
+        if status == fluxo.AGENDADA:
+            if st.button("Cancelar agendamento", key=f"cancelar-{codigo}",
+                         help="Libera o horário. Na próxima conversa, a Happy oferece novos horários ao candidato."):
+                executar(lambda: planilha.cancelar_reserva(codigo),
+                         f"Agendamento de {candidato.get('nome')} cancelado. O horário voltou a ficar livre.")
+        elif status in (fluxo.CONVIDADO, fluxo.NAO_SEGUE):
+            if st.button("Desfazer decisão", key=f"desfazer-{codigo}",
+                         help="Volta o candidato para 'Aguardando sua decisão'. Use se clicou errado."):
+                def desfazer():
+                    planilha.registrar_decisao(codigo, "pendente", "")
+                    planilha.atualizar_status_candidato(codigo, fluxo.AGUARDANDO_DECISAO)
+                executar(desfazer, f"Decisão de {candidato.get('nome')} desfeita.")
+
         email = fluxo.email_simulado(candidato.get("nome", ""), status, (resumo or {}).get("motivo_decisao", ""), horario)
         if email:
             with st.expander("📧 E-mail enviado ao candidato (simulado)"):
-                st.markdown(f"**Assunto:** {email[0]}\n\n{email[1]}")
+                st.markdown(f"**Assunto:** {email[0]}")
+                st.markdown(email[1].replace("\n", "  \n"))  # mantém as quebras de linha
 
         if conversas:
             with st.expander(f"💬 Conversas registradas ({len(conversas)})"):
@@ -147,11 +188,57 @@ for candidato in sorted(candidatos, key=lambda c: fluxo.normalizar_status(c.get(
     mostrar_candidato(planilha, candidato, dados)
 
 st.subheader("Agenda do gerente")
-agenda = [{k: v for k, v in h.items() if not k.startswith("_")} for h in dados["Agenda"]]
-if agenda:
-    st.dataframe(agenda, use_container_width=True, hide_index=True)
+horarios = sorted(dados["Agenda"], key=lambda h: quando(h) or datetime.max.replace(tzinfo=FUSO))
+livres_futuros = [h for h in horarios if h.get("status", "").lower() == "livre" and not ja_passou(h)]
+convidados = sum(s == fluxo.CONVIDADO for s in status_de)
+if convidados and not livres_futuros:
+    st.error("Há candidatos convidados, mas nenhum horário livre na agenda. Adicione horários abaixo.")
+elif len(livres_futuros) < 2:
+    st.warning("A agenda está quase sem horários livres. Que tal adicionar mais?")
+
+if horarios:
+    tabela = [
+        {
+            "Dia": dia_da_semana(h),
+            "Data": h.get("data"),
+            "Horário": h.get("horario"),
+            "Gerente": h.get("gerente"),
+            "Situação": "já passou" if ja_passou(h) and h.get("status", "").lower() == "livre" else h.get("status"),
+            "Candidato": h.get("codigo_candidato"),
+        }
+        for h in horarios
+    ]
+    st.dataframe(tabela, use_container_width=True, hide_index=True)
 else:
     st.caption("Nenhum horário cadastrado na aba Agenda.")
+
+with st.expander("➕ Adicionar horário"):
+    vaga = carregar_vaga()
+    with st.form("novo-horario", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        dia = col1.date_input("Data", min_value=datetime.now(FUSO).date(), format="DD/MM/YYYY")
+        hora = col2.time_input("Horário", value=time(10, 0), step=1800)
+        gerente = st.text_input("Gerente", value="Gerente da loja")
+        adicionar = st.form_submit_button("Adicionar à agenda", type="primary")
+    if adicionar:
+        novo = {"data": dia.strftime("%d/%m/%Y"), "horario": hora.strftime("%H:%M")}
+        if ja_passou(novo):
+            st.error("Esse horário já passou. Escolha uma data e um horário no futuro.")
+        else:
+            executar(
+                lambda: planilha.adicionar_horario(novo["data"], novo["horario"], gerente.strip() or "Gerente da loja",
+                                                   vaga["loja_curta"]),
+                f"Horário {dia_da_semana(novo)}, {novo['data']} às {novo['horario']} adicionado.",
+            )
+
+livres = [h for h in horarios if h.get("status", "").lower() == "livre"]
+if livres:
+    with st.expander("➖ Remover horário livre"):
+        opcoes = {f"{dia_da_semana(h)}, {h['data']} às {h['horario']}": h for h in livres}
+        escolhido = st.selectbox("Horário", list(opcoes))
+        if st.button("Remover da agenda"):
+            alvo = opcoes[escolhido]
+            executar(lambda: planilha.remover_horario(alvo["data"], alvo["horario"]), f"Horário {escolhido} removido.")
 
 st.divider()
 with st.expander("🔁 Reiniciar demonstração"):

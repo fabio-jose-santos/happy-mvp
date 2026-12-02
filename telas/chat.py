@@ -22,11 +22,13 @@ from happy.agente import (
     transcrever,
 )
 from happy.conexoes import criar_happy, obter_planilha
+from happy.planilha import dia_da_semana
 
 AVATAR = {"model": "💬", "user": "🙂"}
 CHAVES_DA_CONVERSA = (
     "candidato", "historico", "etapa", "extras", "resumo", "resumo_salvo", "erro_resumo",
     "resumo_para_painel", "conversa_terminou", "linha_conversa", "reserva", "ultimo_erro",
+    "pedidos_registrados",
 )
 NOME_DA_ETAPA = {
     "pre_entrevista": "pré-entrevista",
@@ -55,7 +57,37 @@ def mostrar_erro_tecnico():
             st.code(erro[:1500])
 
 
-# ---------------------------------------------------------------- ferramentas de agenda
+# ---------------------------------------------------------------- ferramentas (function calling)
+TIPOS_DE_PEDIDO = ("remarcar", "desistencia", "sem_horario", "contestacao", "pedido_de_pessoa",
+                   "duvida_sem_resposta", "caso_sensivel", "dados_pessoais")
+
+
+def ferramenta_de_pedidos(planilha, codigo: str):
+    """Ferramenta das etapas depois da pré-entrevista: o que a Happy promete avisar vira alerta no painel."""
+
+    def registrar_pedido_ao_recrutador(tipo: str, descricao: str) -> dict:
+        """Registra um pedido do candidato para o recrutador ver no painel.
+
+        Args:
+            tipo: um destes: remarcar, desistencia, sem_horario, contestacao, pedido_de_pessoa,
+                duvida_sem_resposta, caso_sensivel, dados_pessoais.
+            descricao: uma frase curta com o pedido, sem dados sensíveis.
+        """
+        tipo = tipo if tipo in TIPOS_DE_PEDIDO else "pedido_de_pessoa"
+        registrados = st.session_state.setdefault("pedidos_registrados", set())
+        if (tipo, descricao) in registrados:
+            return {"ok": True, "observacao": "este pedido já tinha sido registrado"}
+        try:
+            planilha.registrar_alerta(codigo, tipo, descricao)
+        except Exception as erro:
+            registrar_erro(erro, "Planilha (pedido ao recrutador)")
+            return {"ok": False, "motivo": "não foi possível registrar agora; diga que o recrutador será avisado assim que possível"}
+        registrados.add((tipo, descricao))
+        return {"ok": True}
+
+    return registrar_pedido_ao_recrutador
+
+
 def ferramentas_de_agenda(planilha, codigo: str) -> list:
     """Funções que a Happy pode chamar na etapa de agendamento (function calling).
 
@@ -70,7 +102,13 @@ def ferramentas_de_agenda(planilha, codigo: str) -> list:
         except Exception as erro:
             registrar_erro(erro, "Agenda (listar)")
             return {"ok": False, "motivo": "a agenda está indisponível agora; peça para tentar em instantes"}
-        return {"ok": True, "horarios": [{"data": h["data"], "horario": h["horario"], "loja": h["loja"]} for h in horarios]}
+        return {
+            "ok": True,
+            "horarios": [
+                {"dia_da_semana": h["dia_da_semana"], "data": h["data"], "horario": h["horario"], "loja": h["loja"]}
+                for h in horarios
+            ],
+        }
 
     def reservar_horario(data: str, horario: str) -> dict:
         """Reserva um horário livre para a entrevista do candidato.
@@ -97,7 +135,11 @@ def falar_com_happy(happy, planilha) -> bool:
     candidato = st.session_state.candidato
     etapa = st.session_state.etapa
     instrucoes = montar_instrucoes(candidato, etapa, st.session_state.get("extras"))
-    ferramentas = ferramentas_de_agenda(planilha, candidato["codigo"]) if etapa == "agendamento" and planilha else None
+    ferramentas = None
+    if planilha and etapa != "pre_entrevista":
+        ferramentas = [ferramenta_de_pedidos(planilha, candidato["codigo"])]
+        if etapa == "agendamento":
+            ferramentas += ferramentas_de_agenda(planilha, candidato["codigo"])
     try:
         texto = happy.responder(instrucoes, st.session_state.historico, ferramentas)
     except Exception as erro:  # qualquer falha vira mensagem amigável, nunca tela de erro
@@ -171,7 +213,9 @@ def preparar_etapa(candidato: dict, planilha) -> tuple:
         if etapa == "agendado":
             h = planilha.horario_do_candidato(candidato["codigo"])
             if h:
-                extras["Entrevista agendada"] = f"{h['data']} às {h['horario']}, com o gerente da loja Ri Happy do {h['loja']}"
+                extras["Entrevista agendada"] = (
+                    f"{dia_da_semana(h)}, {h['data']} às {h['horario']}, com o gerente da loja Ri Happy do {h['loja']}"
+                )
         elif etapa == "retorno":
             resumo = planilha.resumo_do_candidato(candidato["codigo"]) or {}
             extras["Motivo informado pelo recrutador"] = resumo.get("motivo_decisao") or "não informado"

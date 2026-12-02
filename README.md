@@ -15,7 +15,7 @@ Depois que o recrutador aprova um currículo, a Happy faz a pré-entrevista pelo
 - [x] Fase 0: estrutura inicial e página no ar
 - [x] Fase 1: Happy conversando (chat + Gemini)
 - [x] Fase 2: resumo, alertas e registro completo da conversa gravados na planilha
-- [x] Fase 3: painel do recrutador e agendamento (código pronto; em teste)
+- [x] Fase 3: painel do recrutador e agendamento
 - [ ] Fase 4: testes e uso responsável da IA
 - [ ] Fase 5: entrega
 
@@ -41,7 +41,7 @@ requirements.txt      -> dependências
 - **Python + Streamlit:** telas do chat e do painel
 - **Gemini 3.8 Flash (API do Google):** o modelo de linguagem da Happy
 - **Google Sheets (gspread + conta de serviço):** simula o Pandapé e a agenda do gerente. Abas: Candidatos, Agenda, Resumos, Alertas e Conversas
-- **Function calling do Gemini:** na etapa de agendamento, a Happy usa as ferramentas `listar_horarios_livres` e `reservar_horario`, que leem e gravam a aba Agenda
+- **Function calling do Gemini:** depois da pré-entrevista, a Happy usa ferramentas que o código executa: `listar_horarios_livres` e `reservar_horario` (aba Agenda) e `registrar_pedido_ao_recrutador` (aba Alertas)
 - **Streamlit Community Cloud:** hospedagem com link público
 
 ## Como testar
@@ -52,6 +52,10 @@ Abra o link do app (https://contrata-happy.streamlit.app/). O fluxo completo:
 2. **Painel do recrutador** (menu lateral): leia o resumo e os alertas e clique em **Convidar para entrevista** ou **Não seguir** (com o motivo).
 3. **Chat do candidato de novo**, com o mesmo código: se foi convidado, a Happy oferece os horários livres da agenda e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
 4. No painel, confira a entrevista agendada, o e-mail simulado e a conversa registrada. O botão **Reiniciar demonstração** volta tudo ao início.
+
+No painel, o recrutador também pode adicionar e remover horários da agenda, marcar alertas como resolvidos, desfazer uma decisão e cancelar um agendamento.
+
+Os casos fora do "caminho feliz" (respostas vagas, horário disputado, falhas do serviço etc.) estão em [`testes/casos_limite.md`](testes/casos_limite.md).
 
 A etapa de cada candidato vem do status dele na aba Candidatos:
 
@@ -74,6 +78,7 @@ A etapa de cada candidato vem do status dele na aba Candidatos:
 
 ## Limitações conhecidas
 
+- Não há login: quem souber o código de um candidato entra na conversa dele.
 - Ao recarregar a página, a conversa recomeça. O que fica salvo é o resumo, a decisão, a agenda e o registro da conversa, na planilha.
 - Sem a planilha configurada, a Happy usa os candidatos de teste de `conhecimento/candidatos.json`, só faz a pré-entrevista e o painel não abre.
 - O painel do recrutador não tem login: no MVP ele fica aberto para os avaliadores.
