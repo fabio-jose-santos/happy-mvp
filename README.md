@@ -14,19 +14,22 @@ Depois que o recrutador aprova um currículo, a Happy faz a pré-entrevista pelo
 
 - [x] Fase 0: estrutura inicial e página no ar
 - [x] Fase 1: Happy conversando (chat + Gemini)
-- [x] Fase 2: resumo e alertas gravados na planilha (falta o registro completo da conversa)
-- [ ] Fase 3: painel do recrutador e agendamento
+- [x] Fase 2: resumo, alertas e registro completo da conversa gravados na planilha
+- [x] Fase 3: painel do recrutador e agendamento (código pronto; em teste)
 - [ ] Fase 4: testes e uso responsável da IA
 - [ ] Fase 5: entrega
 
 ## Estrutura do repositório
 
 ```text
-app.py                -> chat do candidato com a Happy
-pages/                -> painel do recrutador (Fase 3)
+app.py                -> ponto de entrada: menu com as duas telas
+telas/chat.py         -> chat do candidato com a Happy
+telas/painel.py       -> painel do recrutador (resumos, alertas, decisão, agenda)
 happy/agente.py       -> monta as instruções, conversa com o Gemini e gera o resumo
-happy/planilha.py     -> leitura e gravação no Google Sheets (Candidatos, Resumos, Alertas)
-prompts/              -> system prompt da Happy e instruções do resumo
+happy/fluxo.py        -> etapas do processo (pelo status do candidato) e e-mails simulados
+happy/planilha.py     -> leitura e gravação no Google Sheets
+happy/conexoes.py     -> secrets, Gemini e planilha usados pelas duas telas
+prompts/              -> system prompt da Happy, instruções de cada etapa e do resumo
 conhecimento/         -> FAQ oficial, dados da vaga e candidatos de teste
 testes/               -> roteiro de testes, prints e logs
 docs/                 -> diagramas e evidências
@@ -37,12 +40,28 @@ requirements.txt      -> dependências
 
 - **Python + Streamlit:** telas do chat e do painel
 - **Gemini 3.8 Flash (API do Google):** o modelo de linguagem da Happy
-- **Google Sheets:** simula o Pandapé e a agenda do gerente (a partir da Fase 2)
+- **Google Sheets (gspread + conta de serviço):** simula o Pandapé e a agenda do gerente. Abas: Candidatos, Agenda, Resumos, Alertas e Conversas
+- **Function calling do Gemini:** na etapa de agendamento, a Happy usa as ferramentas `listar_horarios_livres` e `reservar_horario`, que leem e gravam a aba Agenda
 - **Streamlit Community Cloud:** hospedagem com link público
 
 ## Como testar
 
-Abra o link do app (https://contrata-happy.streamlit.app/) e entre com um dos códigos fictícios: **ANA-001**, **MAR-002** ou **PED-003**. A Happy envia a abertura oficial e conduz a pré-entrevista.
+Abra o link do app (https://contrata-happy.streamlit.app/). O fluxo completo:
+
+1. **Chat do candidato:** entre com um código fictício (**ANA-001**, **MAR-002** ou **PED-003**) e faça a pré-entrevista. No fim, o resumo vai para a planilha.
+2. **Painel do recrutador** (menu lateral): leia o resumo e os alertas e clique em **Convidar para entrevista** ou **Não seguir** (com o motivo).
+3. **Chat do candidato de novo**, com o mesmo código: se foi convidado, a Happy oferece os horários livres da agenda e reserva o escolhido; se não segue, ela dá o retorno com o motivo informado.
+4. No painel, confira a entrevista agendada, o e-mail simulado e a conversa registrada. O botão **Reiniciar demonstração** volta tudo ao início.
+
+A etapa de cada candidato vem do status dele na aba Candidatos:
+
+| Status na planilha | O que a Happy faz |
+|---|---|
+| aguardando pre-entrevista / em pre-entrevista | Pré-entrevista com as 7 perguntas |
+| aguardando decisao do recrutador / encaminhado ao recrutador | Tira dúvidas e explica que o recrutador está analisando; não agenda |
+| convidado para entrevista | Oferece os horários livres e reserva o escolhido |
+| entrevista agendada | Lembra data e horário e tira dúvidas |
+| nao seguira no processo | Dá o retorno respeitoso, só com o motivo do recrutador |
 
 ## Como rodar no seu computador
 
@@ -55,7 +74,10 @@ Abra o link do app (https://contrata-happy.streamlit.app/) e entre com um dos c�
 
 ## Limitações conhecidas
 
-- Ao recarregar a página, a conversa recomeça. O que fica salvo é o resumo final, na planilha.
-- Sem a planilha configurada, a Happy usa os candidatos de teste de `conhecimento/candidatos.json` e mostra o resumo só no menu lateral.
-- O painel do recrutador e o agendamento chegam na Fase 3.
+- Ao recarregar a página, a conversa recomeça. O que fica salvo é o resumo, a decisão, a agenda e o registro da conversa, na planilha.
+- Sem a planilha configurada, a Happy usa os candidatos de teste de `conhecimento/candidatos.json`, só faz a pré-entrevista e o painel não abre.
+- O painel do recrutador não tem login: no MVP ele fica aberto para os avaliadores.
+- Os e-mails ao candidato são simulados: o texto aparece no painel, mas nada é enviado.
+- Antes de reservar, o código lê a agenda de novo e confere a gravação, mas uma planilha não é um banco de dados: dois cliques no mesmo segundo ainda podem disputar um horário.
+- Há uma vaga de exemplo e um gerente; no sistema real, viriam do Pandapé e do Google Agenda.
 - O modelo principal é o `gemini-3.8-flash`. Se ele estiver sobrecarregado ou sem cota, a Happy tenta, nesta ordem, o `gemini-3.7-flash` e o `gemini-3.5-flash-lite`. Se todos falharem, ela espera 3 segundos e tenta de novo uma vez. Dá para trocar os modelos pelos secrets opcionais `GEMINI_MODEL` e `GEMINI_MODELOS_RESERVA` (separados por vírgula).

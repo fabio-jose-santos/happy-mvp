@@ -2,13 +2,15 @@
 
 A planilha faz o papel dos sistemas da Ri Happy no MVP:
 - aba Candidatos: quem teve o currículo aprovado (simula o Pandapé)
-- aba Agenda: horários livres do gerente (usada na Fase 3)
-- aba Resumos: o resumo de cada pré-entrevista, para o recrutador decidir
+- aba Agenda: horários livres do gerente (a Happy reserva o escolhido)
+- aba Resumos: o resumo de cada pré-entrevista e a decisão do recrutador
 - aba Alertas: casos que precisam de uma pessoa
+- aba Conversas: o registro completo de cada conversa (evidência e auditoria)
 
 O acesso é feito por uma conta de serviço (a "conta robô"), configurada nos secrets.
 """
 
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -20,8 +22,36 @@ COLUNAS_RESUMO = [
 ]
 
 
+COLUNAS_CONVERSA = ["inicio", "codigo", "etapa", "atualizado_em", "mensagens", "transcricao"]
+
+# Estado inicial da demonstração (usado pelo botão "Reiniciar demonstração").
+STATUS_INICIAL = "aguardando pre-entrevista"
+
+
 class PlanilhaIndisponivel(Exception):
     """Não foi possível ler ou gravar na planilha."""
+
+
+def _numero_da_linha(resposta) -> int:
+    """Descobre em que linha o append_row gravou (ex.: 'Conversas!A7:F7' -> 7)."""
+    intervalo = ((resposta or {}).get("updates") or {}).get("updatedRange", "")
+    achado = re.search(r"![A-Z]+(\d+)", intervalo)
+    return int(achado.group(1)) if achado else 0
+
+
+def _para_dicionarios(valores: list) -> list:
+    """Transforma as linhas da planilha (1ª linha = cabeçalho) em dicionários de texto."""
+    if not valores:
+        return []
+    cabecalho = [str(c).strip() for c in valores[0]]
+    linhas = []
+    for numero, linha in enumerate(valores[1:], start=2):
+        if not any(str(v).strip() for v in linha):
+            continue
+        item = {c: (str(linha[i]).strip() if i < len(linha) else "") for i, c in enumerate(cabecalho) if c}
+        item["_linha"] = numero
+        linhas.append(item)
+    return linhas
 
 
 def agora() -> str:
@@ -37,6 +67,17 @@ class Planilha:
             self._doc = cliente.open_by_key(planilha_id)
         except Exception as erro:
             raise PlanilhaIndisponivel(f"{type(erro).__name__}: {erro}") from erro
+        self._garantir_aba("Conversas", COLUNAS_CONVERSA)
+
+    def _garantir_aba(self, nome: str, cabecalho: list) -> None:
+        """Cria a aba com o cabeçalho se ela ainda não existir (ex.: Conversas)."""
+        try:
+            nomes = [aba.title for aba in self._doc.worksheets()]
+            if nome not in nomes:
+                aba = self._doc.add_worksheet(title=nome, rows=200, cols=len(cabecalho))
+                aba.update(range_name="A1", values=[cabecalho])
+        except Exception as erro:
+            raise PlanilhaIndisponivel(f"Aba '{nome}': {type(erro).__name__}: {erro}") from erro
 
     def _aba(self, nome: str):
         try:
@@ -82,11 +123,128 @@ class Planilha:
     def registrar_alerta(self, codigo: str, tipo: str, descricao: str) -> None:
         self._acrescentar("Alertas", [agora(), codigo, tipo, descricao, "não"])
 
-    def _acrescentar(self, aba: str, linha: list) -> None:
+    def registrar_decisao(self, codigo: str, decisao: str, motivo: str = "") -> None:
+        """Grava a decisão do recrutador no resumo mais recente do candidato."""
+        resumo = self.resumo_do_candidato(codigo)
+        if not resumo:
+            raise PlanilhaIndisponivel(f"Nenhum resumo encontrado para {codigo}")
+        linha = resumo["_linha"]
+        self._executar(
+            lambda: self._aba("Resumos").update(
+                range_name=f"L{linha}:M{linha}", values=[[decisao, motivo]], value_input_option="RAW"
+            )
+        )
+
+    # ------------------------------------------------------------ leitura (painel e Happy)
+    def ler_tudo(self) -> dict:
+        """Lê as cinco abas de uma vez só (uma chamada ao Google) e devolve listas de dicionários."""
+        abas = ["Candidatos", "Agenda", "Resumos", "Alertas", "Conversas"]
+        resposta = self._executar(lambda: self._doc.values_batch_get(abas))
+        dados = {}
+        for nome, intervalo in zip(abas, resposta.get("valueRanges", [])):
+            dados[nome] = _para_dicionarios(intervalo.get("values", []))
+        return dados
+
+    def _linhas(self, aba: str) -> list:
+        return _para_dicionarios(self._executar(lambda: self._aba(aba).get_all_values()))
+
+    def resumo_do_candidato(self, codigo: str):
+        """O resumo mais recente do candidato (ou None)."""
+        codigo = codigo.strip().upper()
+        resumos = [r for r in self._linhas("Resumos") if r.get("codigo", "").upper() == codigo]
+        return resumos[-1] if resumos else None
+
+    # ------------------------------------------------------------ agenda
+    def horarios_livres(self) -> list:
+        return [
+            {"data": h["data"], "horario": h["horario"], "gerente": h.get("gerente", ""), "loja": h.get("loja", "")}
+            for h in self._linhas("Agenda")
+            if h.get("status", "").lower() == "livre"
+        ]
+
+    def horario_do_candidato(self, codigo: str):
+        codigo = codigo.strip().upper()
+        for h in self._linhas("Agenda"):
+            if h.get("codigo_candidato", "").upper() == codigo and h.get("status", "").lower() == "reservado":
+                return h
+        return None
+
+    def reservar_horario(self, codigo: str, data: str, horario: str) -> dict:
+        """Reserva o horário para o candidato.
+
+        Devolve {"ok": True, ...} ou {"ok": False, "motivo": ...}. Antes de gravar, lê a agenda
+        de novo: se outro candidato pegou o horário nesse meio-tempo, a reserva é recusada (teste 14).
+        """
+        codigo = codigo.strip().upper()
+        ja_tem = self.horario_do_candidato(codigo)
+        if ja_tem:
+            return {"ok": True, "data": ja_tem["data"], "horario": ja_tem["horario"], "loja": ja_tem.get("loja", ""),
+                    "observacao": "o candidato já tinha este horário reservado"}
+        alvo = None
+        for h in self._linhas("Agenda"):
+            if h.get("data", "").strip() == data.strip() and h.get("horario", "").strip() == horario.strip():
+                alvo = h
+                break
+        if not alvo:
+            return {"ok": False, "motivo": "esse horário não existe na agenda"}
+        if alvo.get("status", "").lower() != "livre":
+            return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
+        linha = alvo["_linha"]
+        aba = self._aba("Agenda")
+        self._executar(lambda: aba.update(range_name=f"E{linha}:F{linha}", values=[["reservado", codigo]],
+                                          value_input_option="RAW"))
+        # Confere se a reserva ficou mesmo com este candidato.
+        confirmado = self._executar(lambda: aba.acell(f"F{linha}").value)
+        if str(confirmado).strip().upper() != codigo:
+            return {"ok": False, "motivo": "esse horário acabou de ser reservado por outra pessoa"}
+        self.atualizar_status_candidato(codigo, "entrevista agendada")
+        return {"ok": True, "data": alvo["data"], "horario": alvo["horario"], "loja": alvo.get("loja", "")}
+
+    # ------------------------------------------------------------ registro das conversas
+    def iniciar_conversa(self, codigo: str, etapa: str) -> int:
+        """Cria a linha da conversa na aba Conversas e devolve o número da linha."""
+        resposta = self._executar(
+            lambda: self._aba("Conversas").append_row(
+                [agora(), codigo, etapa, agora(), "0", ""], value_input_option="RAW"
+            )
+        )
+        return _numero_da_linha(resposta)
+
+    def atualizar_conversa(self, linha: int, transcricao: str, mensagens: int) -> None:
+        self._executar(
+            lambda: self._aba("Conversas").update(
+                range_name=f"D{linha}:F{linha}", values=[[agora(), str(mensagens), transcricao[:45000]]],
+                value_input_option="RAW",
+            )
+        )
+
+    # ------------------------------------------------------------ demonstração
+    def reiniciar_demonstracao(self) -> None:
+        """Volta a planilha ao estado inicial: candidatos aguardando, agenda livre, sem resumos."""
+        candidatos = self._aba("Candidatos")
+        total = len(self._executar(candidatos.col_values, 1))
+        if total > 1:
+            self._executar(lambda: candidatos.update(
+                range_name=f"E2:E{total}", values=[[STATUS_INICIAL]] * (total - 1), value_input_option="RAW"))
+        agenda = self._aba("Agenda")
+        total = len(self._executar(agenda.col_values, 1))
+        if total > 1:
+            self._executar(lambda: agenda.update(
+                range_name=f"E2:F{total}", values=[["livre", ""]] * (total - 1), value_input_option="RAW"))
+        for nome in ("Resumos", "Alertas", "Conversas"):
+            aba = self._aba(nome)
+            self._executar(lambda: aba.batch_clear(["A2:Z5000"]))
+
+    # ------------------------------------------------------------ apoio
+    def _executar(self, funcao, *args):
+        """Roda uma chamada ao Google e transforma qualquer falha em PlanilhaIndisponivel."""
         try:
-            # RAW: grava o texto como está (sem o Sheets transformar "3 mil" ou datas em outra coisa).
-            self._aba(aba).append_row(linha, value_input_option="RAW")
+            return funcao(*args)
         except PlanilhaIndisponivel:
             raise
         except Exception as erro:
             raise PlanilhaIndisponivel(f"{type(erro).__name__}: {erro}") from erro
+
+    def _acrescentar(self, aba: str, linha: list) -> None:
+        # RAW: grava o texto como está (sem o Sheets transformar "3 mil" ou datas em outra coisa).
+        self._executar(lambda: self._aba(aba).append_row(linha, value_input_option="RAW"))

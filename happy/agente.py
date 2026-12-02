@@ -53,19 +53,33 @@ def buscar_candidato(codigo: str):
     return None
 
 
-def montar_instrucoes(candidato: dict) -> str:
-    """Junta o system prompt com os dados do candidato, da vaga e a FAQ."""
+ETAPAS = ("pre_entrevista", "aguardando", "agendamento", "agendado", "retorno")
+
+
+def montar_instrucoes(candidato: dict, etapa: str = "pre_entrevista", extras: dict = None) -> str:
+    """Junta o system prompt com os dados do candidato, da vaga, a FAQ e as instruções da etapa.
+
+    etapa: em que ponto do processo o candidato está (ver happy/fluxo.py).
+    extras: informações a mais para a etapa (ex.: horário agendado, motivo do recrutador).
+    """
+    if etapa not in ETAPAS:
+        etapa = "pre_entrevista"
     vaga = carregar_vaga()
-    dados = "\n".join([
+    linhas = [
         f"- Candidato(a): {candidato['nome']}",
         f"- Vaga: {vaga['vaga']}",
         f"- Loja: {vaga['loja']} (na abertura, use: {vaga['loja_curta']})",
         f"- Contrato: {vaga['contrato']}",
         f"- Escala: {vaga['escala']}",
         f"- Requisitos: {' e '.join(vaga['requisitos'])}",
-    ])
+    ]
+    linhas += [f"- {nome}: {valor}" for nome, valor in (extras or {}).items() if valor]
     prompt = _ler("prompts/system_prompt.md")
-    return prompt.replace("{{DADOS_DA_CONVERSA}}", dados).replace("{{FAQ}}", _ler("conhecimento/faq.md").strip())
+    return (
+        prompt.replace("{{DADOS_DA_CONVERSA}}", "\n".join(linhas))
+        .replace("{{FAQ}}", _ler("conhecimento/faq.md").strip())
+        .replace("{{ETAPA}}", _ler(f"prompts/etapas/{etapa}.md").strip())
+    )
 
 
 def limpar_mensagem_do_candidato(texto: str) -> str:
@@ -140,10 +154,13 @@ class Happy:
         self._modelos = [modelo] + [m for m in reservas if m and m != modelo]
         self.ultimo_modelo = None  # qual modelo respondeu por último (aparece no menu lateral)
 
-    def responder(self, instrucoes: str, historico: list) -> str:
+    def responder(self, instrucoes: str, historico: list, ferramentas: list = None) -> str:
         """Gera a próxima mensagem da Happy.
 
         historico: lista de mensagens no formato {"role": "user" ou "model", "texto": "..."}.
+        ferramentas: funções Python que a IA pode chamar (function calling), como as de agenda.
+            A biblioteca do Gemini executa a função pedida e devolve o resultado para a IA
+            antes de ela escrever a resposta final.
         """
         from google.genai import types
 
@@ -151,8 +168,11 @@ class Happy:
             types.Content(role=m["role"], parts=[types.Part(text=m["texto"])])
             for m in historico
         ]
-        # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções.
-        return self._gerar(conteudos, types.GenerateContentConfig(system_instruction=instrucoes))
+        # O Gemini 3.8 Flash não aceita temperature/top_p/top_k: só as instruções (e as ferramentas).
+        config = types.GenerateContentConfig(system_instruction=instrucoes)
+        if ferramentas:
+            config = types.GenerateContentConfig(system_instruction=instrucoes, tools=list(ferramentas))
+        return self._gerar(conteudos, config)
 
     def gerar_resumo(self, historico: list, nome: str) -> dict:
         """Lê a conversa e devolve o resumo no formato fixo (dicionário)."""
