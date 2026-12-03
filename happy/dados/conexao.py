@@ -12,6 +12,19 @@ class PlanilhaIndisponivel(Exception):
     """Não foi possível ler ou gravar na planilha."""
 
 
+class PlanilhaForaDoAr:
+    """Simula a planilha fora do ar, para o teste 13 (ligada no "modo de teste" do chat).
+
+    Qualquer leitura ou gravação falha com PlanilhaIndisponivel, sem mexer na planilha real.
+    """
+
+    def __getattr__(self, nome):
+        def falhar(*args, **kwargs):
+            raise PlanilhaIndisponivel("Simulação de teste: planilha fora do ar")
+
+        return falhar
+
+
 def numero_da_linha(resposta) -> int:
     """Descobre em que linha o append_row gravou (ex.: 'Conversas!A7:F7' -> 7)."""
     intervalo = ((resposta or {}).get("updates") or {}).get("updatedRange", "")

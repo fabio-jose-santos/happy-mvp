@@ -13,7 +13,7 @@ Uso: planilha = Planilha(credenciais, planilha_id); planilha.horarios_livres() .
 Regra: este módulo não fala com a IA nem com as telas.
 """
 
-from happy.dados.conexao import PlanilhaIndisponivel
+from happy.dados.conexao import PlanilhaForaDoAr, PlanilhaIndisponivel
 from happy.dados.planilha import Planilha
 
-__all__ = ["Planilha", "PlanilhaIndisponivel"]
+__all__ = ["Planilha", "PlanilhaForaDoAr", "PlanilhaIndisponivel"]

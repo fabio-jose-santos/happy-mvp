@@ -13,7 +13,8 @@ tela confere se há novidade (decisão do recrutador ou mensagem da recrutadora)
 import streamlit as st
 
 from happy.arquivos import buscar_candidato_de_teste
-from happy.ia import MENSAGEM_INSTABILIDADE
+from happy.dados import PlanilhaForaDoAr
+from happy.ia import MENSAGEM_INSTABILIDADE, HappyForaDoAr
 from happy.ia.prompts import montar_instrucoes
 from happy.ia.texto import limpar_mensagem_do_candidato, separar_marca_fim
 from happy.processo.conversa import (
@@ -26,6 +27,10 @@ from telas.textos import AVISO_ATENDIMENTO_HUMANO, NOME_DA_ETAPA
 
 SEGUNDOS_ENTRE_VERIFICACOES = 15
 AVATAR = {"model": "💬", "user": "🙂", "recrutador": "🧑‍💼"}
+AVISO_RESUMO_PENDENTE = (
+    "Suas respostas estão guardadas nesta conversa. Tivemos uma instabilidade para enviá-las ao "
+    "recrutador e vamos tentar de novo sozinhos em instantes. Pode deixar esta página aberta."
+)
 CHAVES_DA_CONVERSA = (
     "candidato", "historico", "etapa", "extras", "atendimento", "ferramentas", "resumo", "resumo_salvo",
     "erro_resumo", "resumo_para_painel", "conversa_terminou", "ultimo_erro",
@@ -135,9 +140,19 @@ def finalizar_pre_entrevista(happy, planilha):
 
 
 @st.fragment(run_every=SEGUNDOS_ENTRE_VERIFICACOES)
-def esperar_novidades(planilha):
-    """Com o chat aberto, confere de tempos em tempos se houve decisão ou mensagem da recrutadora."""
+def esperar_novidades(happy, planilha):
+    """Com o chat aberto, confere de tempos em tempos se há novidade.
+
+    - Se o resumo da pré-entrevista não foi salvo (planilha ou Gemini fora do ar), tenta de novo.
+    - Senão, confere se houve decisão do recrutador ou mensagem da recrutadora.
+    """
     if not st.session_state.get("candidato"):
+        return
+    if st.session_state.get("erro_resumo"):
+        st.session_state.pop("erro_resumo")
+        finalizar_pre_entrevista(happy, planilha)
+        if st.session_state.get("resumo_salvo"):
+            st.rerun(scope="app")
         return
     try:
         atual = verificar_novidades(
@@ -166,6 +181,12 @@ if not happy:
     st.error("A chave do Gemini não foi configurada nos secrets do Streamlit.")
     st.stop()
 planilha, situacao_planilha = obter_planilha()
+
+# Modo de teste (menu lateral): simula falhas só nesta aba, sem mexer na chave nem na planilha reais.
+if st.session_state.get("simular_gemini"):
+    happy = HappyForaDoAr()
+if st.session_state.get("simular_planilha") and planilha:
+    planilha, situacao_planilha = PlanilhaForaDoAr(), ("🧪", "fora do ar (simulação de teste)", None)
 
 # Houve novidade enquanto o chat estava aberto: recarrega a conversa da planilha.
 if st.session_state.get("novidade"):
@@ -243,6 +264,8 @@ else:
             and not st.session_state.get("erro_resumo")):
         with st.spinner("Enviando suas respostas para o recrutador..."):
             finalizar_pre_entrevista(happy, planilha)
+    if st.session_state.get("erro_resumo"):
+        st.info(AVISO_RESUMO_PENDENTE)
     if st.session_state.get("resumo_salvo") and st.session_state.get("etapa") == "aguardando":
         st.caption("✓ Suas respostas foram enviadas ao recrutador. Pode deixar esta conversa aberta: "
                    "se houver novidade, ela aparece aqui.")
@@ -252,7 +275,7 @@ else:
                    f"{reserva['data']} às {reserva['horario']}.")
 
     if planilha:
-        esperar_novidades(planilha)
+        esperar_novidades(happy, planilha)
 
 # ---------------------------------------------------------------- menu lateral (equipe)
 with st.sidebar:
@@ -278,3 +301,9 @@ with st.sidebar:
     if st.session_state.get("resumo_para_painel"):
         with st.expander("Prévia do resumo para o recrutador"):
             st.json(st.session_state.resumo_para_painel)
+    with st.expander("🧪 Modo de teste (testes 12 e 13)"):
+        st.caption("Simula uma falha só nesta aba do navegador. O site continua normal para todo mundo.")
+        st.checkbox("Simular Gemini fora do ar", key="simular_gemini")
+        st.checkbox("Simular planilha fora do ar", key="simular_planilha")
+    if st.session_state.get("simular_gemini") or st.session_state.get("simular_planilha"):
+        st.warning("🧪 Simulação de falha ligada")

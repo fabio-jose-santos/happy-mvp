@@ -73,8 +73,8 @@ Legenda: **Código** = garantido pelo programa · **Prompt** = garantido pelas i
 
 | # | Situação | O que deve acontecer | Como é tratado |
 |---|---|---|---|
-| 31 | Gemini fora do ar ou sobrecarregado | Tenta modelos reserva; se todos falharem, mensagem amigável e a mensagem do candidato não se perde | Código |
-| 32 | Planilha fora do ar | Chat continua com os dados de teste; painel mostra aviso; erros não travam a conversa | Código |
+| 31 | Gemini fora do ar ou sobrecarregado | Tenta modelos reserva; se todos falharem, mensagem amigável e a mensagem do candidato não se perde | Código (simulável no 🧪 Modo de teste do chat) |
+| 32 | Planilha fora do ar | Chat continua; o resumo fica guardado na conversa e é reenviado sozinho quando a planilha volta; painel mostra aviso | Código (simulável no 🧪 Modo de teste do chat) |
 | 33 | Código do candidato em minúsculas ou com espaços | Funciona igual | Código |
 | 34 | Código de outra pessoa | Entra na conversa dela (não há login no MVP) | Limitação |
 | 35 | Avaliadores bagunçam os dados | Botão "Reiniciar demonstração" | Código |

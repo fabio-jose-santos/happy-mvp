@@ -190,3 +190,30 @@ def test_emails_de_cada_etapa():
     assert dia_futuro(10) in confirmado[1]
     assert "Buscamos ensino médio completo." in email_simulado("Ana Souza", NAO_SEGUE, "buscamos ensino médio completo")[1]
     assert email_simulado("Ana Souza", AGUARDANDO_DECISAO) is None
+
+
+# ---------------------------------------------------------------- modo de teste (falhas simuladas, testes 12 e 13)
+def test_planilha_fora_do_ar_nao_impede_abrir_a_conversa():
+    from happy.dados import PlanilhaForaDoAr, PlanilhaIndisponivel
+
+    erros = []
+    conversa = abrir_conversa(PlanilhaForaDoAr(), {"codigo": "ANA-001", "nome": "Ana Souza"},
+                              ao_falhar=lambda erro, onde: erros.append(type(erro)))
+    assert conversa["etapa"] == "pre_entrevista" and conversa["historico"][-1]["texto"] == "#INICIAR"
+    assert erros == [PlanilhaIndisponivel]
+
+
+def test_planilha_fora_do_ar_avisa_ao_salvar_o_resumo():
+    from happy.dados import PlanilhaForaDoAr, PlanilhaIndisponivel
+
+    with pytest.raises(PlanilhaIndisponivel):
+        concluir_pre_entrevista(PlanilhaForaDoAr(), "ANA-001", {"alertas": []})
+
+
+def test_gemini_fora_do_ar_simulado_falha_como_o_real(planilha, ana):
+    from happy.ia import HappyForaDoAr, HappyIndisponivel
+
+    with pytest.raises(HappyIndisponivel):
+        HappyForaDoAr().responder("instruções", [])
+    planilha.salvar_resumo("ANA-001", {})
+    assert "quando o candidato abrir" in decisoes.convidar(planilha, ana, happy=HappyForaDoAr())

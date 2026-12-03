@@ -116,3 +116,18 @@ class Happy:
                 return texto, True
             falhas.append(f"{modelo}: resposta vazia")
         return "", True
+
+
+class HappyForaDoAr:
+    """Simula o Gemini fora do ar, para o teste 12 (ligada no "modo de teste" do chat).
+
+    Toda chamada falha como se o Google não respondesse, sem mexer na chave real.
+    """
+
+    ultimo_modelo = None
+
+    def responder(self, *args, **kwargs):
+        raise HappyIndisponivel("Simulação de teste: Gemini fora do ar")
+
+    def gerar_resumo(self, *args, **kwargs):
+        raise HappyIndisponivel("Simulação de teste: Gemini fora do ar")

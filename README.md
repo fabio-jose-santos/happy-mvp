@@ -60,6 +60,8 @@ No painel, o recrutador também pode adicionar e remover horários da agenda, ma
 
 **Atendimento humano:** na conversa de cada candidato, a recrutadora pode **assumir** o atendimento e **escrever** direto ao candidato. A Happy fica em pausa até ela clicar em **Devolver a conversa para a Happy**. Depois de agendada, a entrevista pode ser **remarcada pela própria Happy**, com um aviso informativo no painel.
 
+**Modo de teste:** no menu lateral do chat, a seção **🧪 Modo de teste** simula o Gemini ou a planilha fora do ar só naquela aba do navegador (testes 12 e 13), sem afetar o site para os outros.
+
 Os casos fora do "caminho feliz" (respostas vagas, horário disputado, falhas do serviço etc.) estão em [`testes/casos_limite.md`](testes/casos_limite.md).
 
 A etapa de cada candidato vem do status dele na aba Candidatos:
